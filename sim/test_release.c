@@ -46,7 +46,7 @@ int main(int argc, char **argv)
     if (json) {
         EXPECT(release_parse_json(json, &r));
         EXPECT(!strcmp(r.tag, "v0.0.4-m3"));
-        EXPECT(strstr(r.url, "/releases/download/v0.0.4-m3/metar-desk-display.bin") != NULL);
+        EXPECT(strstr(r.url, "/releases/download/v0.0.4-m3/weather-sports-desk-display.bin") != NULL);
         EXPECT(r.size > 100000);
         EXPECT(r.sha256[0] == 0xf5 && r.sha256[1] == 0xc4 && r.sha256[31] == 0x03);
         /* Without the digest the release is refused. */

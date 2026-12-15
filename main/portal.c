@@ -21,8 +21,6 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lwip/inet.h"
-#include "metar_json.h"
-#include "station.h"
 
 #pragma GCC diagnostic ignored "-Wformat-truncation"
 
@@ -30,8 +28,9 @@ static const char *TAG = "portal";
 
 #define AP_IP          "192.168.4.1"
 #define MAX_NETS       20
-#define BUF_SIZE       (96 * 1024)
-#define MAX_BBOX       64
+#define BUF_SIZE       (16 * 1024)
+/* Any small NWS response proves the network reaches the internet over TLS. */
+#define CHECK_URL      "https://api.weather.gov/"
 #define JOIN_TIMEOUT_MS 25000
 
 extern const char page_start[] asm("_binary_portal_html_start");
@@ -50,9 +49,7 @@ static const struct { const char *label, *tz; } k_zones[] = {
 #define N_ZONES ((int)(sizeof k_zones / sizeof k_zones[0]))
 
 typedef struct {
-    char ssid[33], pass[65], apt[8];
-    char pilot[24];
-    bool has_pilot; /* false: keep the saved name (older page, or too long) */
+    char ssid[33], pass[65];
     int tz;
 } request_t;
 
@@ -170,26 +167,6 @@ static void restore_wifi(const settings_t *old)
     else net_forget();
 }
 
-static void pick_label(const settings_t *old, const airport_info_t *apt, const metar_t *reports, int n,
-                       const char *icao, char *out, size_t len)
-{
-    for (int i = 0; i < SETTINGS_MAX_STATIONS; i++)
-        if (!strcmp(old->station[i], icao) && old->station_label[i][0]) {
-            snprintf(out, len, "%s", old->station_label[i]);
-            return;
-        }
-    if (!strcmp(apt->icao, icao)) {
-        snprintf(out, len, "%s", apt->name);
-        return;
-    }
-    for (int i = 0; i < n; i++)
-        if (!strcmp(reports[i].icao, icao)) {
-            station_tidy_name(reports[i].name, out, len);
-            return;
-        }
-    snprintf(out, len, "%s", icao);
-}
-
 static void check_and_save(const request_t *rq)
 {
     settings_t old;
@@ -203,79 +180,33 @@ static void check_and_save(const request_t *rq)
         return;
     }
 
-    set_status(PORTAL_CHECKING, "Connected to %s. Looking up %s\xE2\x80\xA6", rq->ssid, rq->apt);
+    set_status(PORTAL_CHECKING, "Connected to %s. Checking the internet\xE2\x80\xA6", rq->ssid);
     char *buf = heap_caps_malloc(BUF_SIZE, MALLOC_CAP_SPIRAM);
-    metar_t *reports = heap_caps_malloc(MAX_BBOX * sizeof *reports, MALLOC_CAP_SPIRAM);
-    if (!buf || !reports) {
+    if (!buf) {
         set_status(PORTAL_FAILED, "Out of memory. Restart the display and try again.");
-        goto out;
+        return;
     }
-
-    char url[192];
-    snprintf(url, sizeof url, "https://aviationweather.gov/api/data/airport?ids=%s&format=json", rq->apt);
-    airport_info_t apt;
-    if (net_https_get(url, buf, BUF_SIZE) < 0) {
+    if (net_https_get(CHECK_URL, buf, BUF_SIZE) < 0) {
         restore_wifi(&old);
         set_status(PORTAL_FAILED, "Joined %s, but couldn't reach the weather service. "
                    "Check that the network has internet.", rq->ssid);
-        goto out;
+        free(buf);
+        return;
     }
-    if (!airport_parse_json(buf, &apt)) {
-        restore_wifi(&old);
-        set_status(PORTAL_FAILED, "Couldn't find airport %s. Use its code, like KVKX.", rq->apt);
-        goto out;
-    }
-
-    /* Stations reporting near the airport; the airport itself comes first if it reports. */
-    char icao[SETTINGS_MAX_STATIONS][8];
-    double dist[SETTINGS_MAX_STATIONS];
-    int found = 0, n = 0;
-    for (double box = 0.5; box <= 1.01 && found < SETTINGS_MAX_STATIONS; box += 0.5) {
-        snprintf(url, sizeof url,
-                 "https://aviationweather.gov/api/data/metar?bbox=%.2f,%.2f,%.2f,%.2f&format=json",
-                 apt.lat - box, apt.lon - box, apt.lat + box, apt.lon + box);
-        if (net_https_get(url, buf, BUF_SIZE) < 0) continue;
-        n = metar_parse_json(buf, reports, MAX_BBOX);
-        if (n < 0) n = 0;
-        found = station_nearest(reports, n, apt.lat, apt.lon, icao, dist, SETTINGS_MAX_STATIONS);
-    }
-    if (found == 0) {
-        restore_wifi(&old);
-        set_status(PORTAL_FAILED, "No weather stations are reporting within 60 miles of %s.", apt.icao);
-        goto out;
-    }
+    free(buf);
 
     settings_t s = old;
     snprintf(s.wifi_ssid, sizeof s.wifi_ssid, "%s", rq->ssid);
     snprintf(s.wifi_pass, sizeof s.wifi_pass, "%s", rq->pass);
-    snprintf(s.home_icao, sizeof s.home_icao, "%s", apt.icao);
-    s.home_lat = apt.lat;
-    s.home_lon = apt.lon;
-    if (strcmp(apt.icao, old.home_icao) || !old.home_name[0])
-        snprintf(s.home_name, sizeof s.home_name, "%s", apt.name);
-    for (int i = 0; i < SETTINGS_MAX_STATIONS; i++) {
-        s.station[i][0] = s.station_label[i][0] = 0;
-        if (i >= found) continue;
-        snprintf(s.station[i], sizeof s.station[i], "%s", icao[i]);
-        pick_label(&old, &apt, reports, n, icao[i], s.station_label[i], sizeof s.station_label[i]);
-    }
     int tz = rq->tz >= 0 && rq->tz < N_ZONES ? rq->tz : 0;
     snprintf(s.tz, sizeof s.tz, "%s", k_zones[tz].tz);
     snprintf(s.tz_label, sizeof s.tz_label, "%s", k_zones[tz].label);
-    if (rq->has_pilot) snprintf(s.pilot, sizeof s.pilot, "%s", rq->pilot);
 
     if (!settings_save(&s)) {
         set_status(PORTAL_FAILED, "Couldn't save the settings. Try again.");
-        goto out;
+        return;
     }
-    if (!strcmp(s.station[0], apt.icao))
-        set_status(PORTAL_SAVED, "All set. Showing %s weather. The display is restarting.", apt.icao);
-    else
-        set_status(PORTAL_SAVED, "All set. %s has no weather station, so the display uses %s (%s), "
-                   "%.0f nm away. It is restarting.", apt.icao, s.station_label[0], s.station[0], dist[0]);
-out:
-    free(buf);
-    free(reports);
+    set_status(PORTAL_SAVED, "All set. Connected to %s. The display is restarting.", rq->ssid);
 }
 
 static void worker(void *arg)
@@ -331,11 +262,9 @@ static esp_err_t h_info(httpd_req_t *req)
         cJSON_AddItemToArray(arr, o);
     }
     cJSON_AddStringToObject(j, "ssid", cfg.wifi_ssid);
-    cJSON_AddStringToObject(j, "home", cfg.home_icao);
     int tz = 0;
     for (int i = 0; i < N_ZONES; i++) if (!strcmp(cfg.tz, k_zones[i].tz)) tz = i;
     cJSON_AddNumberToObject(j, "tz", tz);
-    cJSON_AddStringToObject(j, "pilot", cfg.pilot);
     return send_json(req, j);
 }
 
@@ -412,32 +341,10 @@ static esp_err_t h_save(httpd_req_t *req)
     char tz[8] = "0";
     bool ok = form_get(body, "ssid", rq.ssid, sizeof rq.ssid) && rq.ssid[0];
     form_get(body, "pass", rq.pass, sizeof rq.pass);
-    ok = ok && form_get(body, "apt", rq.apt, sizeof rq.apt);
     form_get(body, "tz", tz, sizeof tz);
     rq.tz = atoi(tz);
-    rq.has_pilot = form_get(body, "pilot", rq.pilot, sizeof rq.pilot);
-    if (rq.has_pilot) {
-        /* The screen font is ASCII only; keep letters, spaces and . ' - */
-        size_t o = 0;
-        for (size_t i = 0; rq.pilot[i]; i++) {
-            char c = rq.pilot[i];
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == ' ' || c == '.' ||
-                c == '\'' || c == '-')
-                rq.pilot[o++] = c;
-        }
-        while (o && rq.pilot[o - 1] == ' ') o--;
-        rq.pilot[o] = 0;
-        size_t lead = strspn(rq.pilot, " ");
-        memmove(rq.pilot, rq.pilot + lead, o - lead + 1);
-    }
-    size_t al = strlen(rq.apt);
-    for (size_t i = 0; i < al; i++) {
-        char c = rq.apt[i];
-        if (c >= 'a' && c <= 'z') rq.apt[i] = (char)(c - 32);
-        else if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) ok = false;
-    }
-    if (!ok || al < 3 || al > 4) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Check the network and airport");
+    if (!ok) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Choose a network");
         return ESP_OK;
     }
 
@@ -461,7 +368,7 @@ static esp_err_t h_redirect(httpd_req_t *req)
     httpd_resp_set_hdr(req, "Location", "http://" AP_IP "/");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     /* iOS only treats it as a captive portal if the redirect has a body. */
-    return httpd_resp_sendstr(req, "Weather display setup");
+    return httpd_resp_sendstr(req, "Display setup");
 }
 
 static bool start_http(void)
@@ -496,7 +403,7 @@ bool portal_start(portal_info_t *info)
 
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    snprintf(info->ssid, sizeof info->ssid, "METAR-Setup-%02X%02X", mac[4], mac[5]);
+    snprintf(info->ssid, sizeof info->ssid, "Display-Setup-%02X%02X", mac[4], mac[5]);
     /* Easy to read off the screen and type: no 0/O, 1/l/I. */
     static const char alpha[] = "abcdefghjkmnpqrstuvwxyz23456789";
     for (int i = 0; i < 8; i++) info->pass[i] = alpha[esp_random() % (sizeof alpha - 1)];

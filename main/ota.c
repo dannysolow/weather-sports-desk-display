@@ -15,7 +15,7 @@
 
 static const char *TAG = "ota";
 
-#define LATEST_URL "https://api.github.com/repos/dannysolow/metar-desk-display/releases/latest"
+#define LATEST_URL "https://api.github.com/repos/dannysolow/weather-sports-desk-display/releases/latest"
 #define CHUNK      4096
 
 static char s_bad[32]; /* version that was rolled back, never retried */
@@ -76,7 +76,7 @@ static bool download(const release_t *r, char *buf, ota_progress_fn progress)
         return false;
     }
     char ua[64];
-    snprintf(ua, sizeof ua, "metar-desk-display/%s", esp_app_get_description()->version);
+    snprintf(ua, sizeof ua, "weather-sports-desk-display/%s", esp_app_get_description()->version);
     esp_http_client_config_t cfg = {
         .url = r->url,
         .user_agent = ua,

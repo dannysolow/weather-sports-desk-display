@@ -1,7 +1,7 @@
 #pragma once
 /* Phone setup: a temporary hotspot with a captive page where the owner picks a
- * Wi-Fi network, the airport and the time zone. The display checks the network
- * and the airport before saving anything. */
+ * Wi-Fi network and the time zone. The display checks that the network reaches
+ * the internet before saving anything. */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -9,7 +9,7 @@
 typedef enum {
     PORTAL_OFF,
     PORTAL_WAITING,   /* hotspot up, waiting for the phone */
-    PORTAL_CHECKING,  /* joining the network / looking up the airport */
+    PORTAL_CHECKING,  /* joining the network / checking the internet */
     PORTAL_FAILED,    /* last attempt failed; message says why; waiting again */
     PORTAL_SAVED,     /* settings saved; the display should restart */
 } portal_state_t;
