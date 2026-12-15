@@ -4,9 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
-( cd "$work" && npm init -y >/dev/null && npm i -s lv_font_conv@1.5.3 @fontsource/inter@5.3.1 @fontsource/jetbrains-mono@5.3.1 )
+( cd "$work" && npm init -y >/dev/null && npm i -s lv_font_conv@1.5.3 @fontsource/inter@5.3.1 @fontsource/jetbrains-mono@5.3.1 @fontsource/lora@5.3.1 )
 inter="$work/node_modules/@fontsource/inter/files"
 mono="$work/node_modules/@fontsource/jetbrains-mono/files"
+lora="$work/node_modules/@fontsource/lora/files"
 conv="$work/node_modules/.bin/lv_font_conv"
 out=components/ui/fonts
 
@@ -38,6 +39,11 @@ gen font_inter_600_13 "$inter/inter-latin-600-normal.woff" 13 "$TEXT_RANGE"
 gen font_inter_400_18 "$inter/inter-latin-400-normal.woff" 18 "$TEXT_RANGE"
 gen font_inter_400_15 "$inter/inter-latin-400-normal.woff" 15 "$TEXT_RANGE"
 gen font_inter_400_14 "$inter/inter-latin-400-normal.woff" 14 "$TEXT_RANGE"
+# Garden quote: Lora italic, ASCII plus ’ “ ”.
+QUOTE_RANGE="0x20-0x7E,0x2019,0x201C,0x201D"
+gen font_lora_500i_52 "$lora/lora-latin-500-italic.woff" 52 "$QUOTE_RANGE"
+gen font_lora_500i_40 "$lora/lora-latin-500-italic.woff" 40 "$QUOTE_RANGE"
+gen font_lora_500i_32 "$lora/lora-latin-500-italic.woff" 32 "$QUOTE_RANGE"
 gen font_mono_400_14 "$mono/jetbrains-mono-latin-400-normal.woff" 14 "$TEXT_RANGE"
 rm -rf "$work"
 ls -la "$out"

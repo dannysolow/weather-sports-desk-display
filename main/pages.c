@@ -8,9 +8,7 @@ const page_def_t k_pages[] = {
     { PAGE_TEAM, 0, NULL, NULL, NULL, 12 },
     { PAGE_TEAM, 1, NULL, NULL, NULL, 12 },
     { PAGE_TEAM, 2, NULL, NULL, NULL, 12 },
-    { PAGE_PLACEHOLDER, 0, "Tides", "Manatee River",
-      "Today\xE2\x80\x99s high and low tides, moon phase, sunrise and sunset.", 12 },
-    { PAGE_PLACEHOLDER, 0, "Garden", "Quote of the day",
-      "A garden quote for the day, with a frost warning when it gets cold.", 12 },
+    { PAGE_TIDES, 1, "Tides, Manatee River", "Redfish Point, 5 mi from Parrish \xC2\xB7 NOAA", NULL, 12 },
+    { PAGE_GARDEN, 0, NULL, NULL, NULL, 12 },
 };
 const int k_n_pages = sizeof k_pages / sizeof k_pages[0];

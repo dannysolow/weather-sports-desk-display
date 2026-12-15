@@ -12,6 +12,9 @@
 #include "wx_view.h"
 #include "sched.h"
 #include "sched_view.h"
+#include "tide.h"
+#include "tide_view.h"
+#include "garden.h"
 #include "pages.h"
 #include "ui.h"
 
@@ -188,6 +191,49 @@ int main(int argc, char **argv)
         sched_view_build(NULL, 0, now, &v);
         ui_show_team(&v, UI_TEAM_RAVENS, "11:00 AM", date, (ui_pager_t){ .page = page_of[0], .pages = k_n_pages });
         render(disp, dir, "team_loading");
+    }
+
+    /* Tides from the saved NOAA response, Tue Dec 15 5:45 PM EST; garden on Dec 8 with the
+     * NWS fixtures (frost in Ellicott City). */
+    {
+        int tides_page = 0, garden_page = 0;
+        for (int i = 0; i < k_n_pages; i++) {
+            if (k_pages[i].kind == PAGE_TIDES) tides_page = i;
+            if (k_pages[i].kind == PAGE_GARDEN) garden_page = i;
+        }
+        static tide_t td;
+        static tide_view_t tv;
+        const char *j = load("noaa_tides_8726278.json");
+        tide_parse_noaa(j, strlen(j), &td);
+        time_t now = wx_parse_time("2026-12-15T22:45:00Z");
+        tide_view_build(&td, 27.5873, -82.4243, now, &tv);
+        const page_def_t *p = &k_pages[tides_page];
+        ui_show_tides(&tv, p->title, p->sub, "5:45 PM", "Tue, Dec 15 \xC2\xB7 Eastern",
+                      (ui_pager_t){ .page = tides_page, .pages = k_n_pages });
+        render(disp, dir, "tides");
+        tide_view_build(&td, 27.5873, -82.4243, wx_parse_time("2026-12-16T13:10:00Z"), &tv);
+        ui_show_tides(&tv, p->title, p->sub, "8:10 AM", "Wed, Dec 16 \xC2\xB7 Eastern",
+                      (ui_pager_t){ .page = tides_page, .pages = k_n_pages });
+        render(disp, dir, "tides_morning");
+        tide_view_build(NULL, 27.5873, -82.4243, now, &tv);
+        ui_show_tides(&tv, p->title, p->sub, "5:45 PM", "Tue, Dec 15 \xC2\xB7 Eastern",
+                      (ui_pager_t){ .page = tides_page, .pages = k_n_pages });
+        render(disp, dir, "tides_loading");
+
+        const time_t dec8 = 1796787900;
+        static wx_forecast_t fc;
+        garden_frost_t fr[2];
+        wx_parse_forecast(load("nws_forecast_lwx.json"), &fc);
+        garden_frost(&fc, "Ellicott City", dec8, &fr[0]);
+        wx_parse_forecast(load("nws_forecast_tbw.json"), &fc);
+        garden_frost(&fc, "Parrish", dec8, &fr[1]);
+        static const int picks[] = { 0, 1, 10 };
+        static const char *const names[] = { "garden", "garden_medium", "garden_long" };
+        for (int i = 0; i < 3; i++) {
+            ui_show_garden(&k_garden_quotes[picks[i]], fr, 2, "Thought for Tuesday, December 8", "10:45 PM",
+                           "Tue, Dec 8 \xC2\xB7 Eastern", (ui_pager_t){ .page = garden_page, .pages = k_n_pages });
+            render(disp, dir, names[i]);
+        }
     }
 
     /* The other rotating screens (placeholders until their milestones). */

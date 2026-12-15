@@ -20,20 +20,20 @@ The build plan, data sources and milestones are in [docs/PLAN.md](docs/PLAN.md).
 |---|---|---|
 | M0 | Skeleton: rename, METAR code removed, 7 placeholder screens rotating, Wi-Fi setup, updates | done (v0.1.0) |
 | M1 | Weather screens (Ellicott City, Parrish) from the National Weather Service; swipe between screens | done (v0.2.0) |
-| M2 | Team schedule screens (Ravens, Orioles, St. Louis CITY SC) | in review (v0.3.0) |
-| M3 | Tides + moon screen, garden quote + frost screen | |
+| M2 | Team schedule screens (Ravens, Orioles, St. Louis CITY SC) | done (v0.3.0) |
+| M3 | Tides + moon screen, garden quote + frost screen | in review (v0.4.0) |
 | M4 | Feed-down and no-Wi-Fi states, 48 h soak | |
 
 ## Screens
 
-Rendered by the simulator (`docs/screens/`) from sample NWS, ESPN and MLB responses.
-Screens without their milestone yet (tides, garden) are placeholders.
+Rendered by the simulator (`docs/screens/`) from sample NWS, ESPN, MLB and NOAA responses.
 
 | | |
 |---|---|
 | ![Ellicott City](docs/screens/weather_ellicott_city.png) | ![Parrish](docs/screens/weather_parrish.png) |
 | ![Ravens](docs/screens/team_ravens.png) | ![Orioles in winter](docs/screens/team_orioles_offseason.png) |
 | ![St. Louis CITY SC, season over](docs/screens/team_stlcity_season_over.png) | ![Orioles in season](docs/screens/team_orioles_season.png) |
+| ![Tides](docs/screens/tides.png) | ![Garden](docs/screens/garden.png) |
 | ![Stale weather](docs/screens/weather_stale.png) | ![Setup](docs/screens/setup.png) |
 
 Rotation: Ellicott City 20 s, Parrish 15 s, the rest 12 s each. A tap anywhere (a swipe
@@ -53,6 +53,16 @@ live scores, by design). Playoff rounds show in the team colour. With nothing sc
 the screen shows the last game and says so. While only spring training is next, the
 Orioles screen counts down to Opening Day. Schedules refresh every 3 hours; after a day
 without a good update the line under the record says when it last worked.
+
+Tides: NOAA high/low predictions for Redfish Point on the Manatee River (station
+8726278, 5 mi from Parrish), fetched every 6 hours for four days from yesterday. The
+curve covers the next 24 hours, drawn between the highs and lows with a cosine (NOAA
+publishes only highs and lows there). Moon phase and sunrise/sunset are computed on the
+display; "Big tides this week" shows within two days of a new or full moon.
+
+Garden: a quote a day from a list of public-domain authors in `components/garden/quotes.c`,
+changing at midnight. The two tiles check tonight's NWS low for each place: 34° or
+below shows an amber frost warning.
 
 ## Build
 

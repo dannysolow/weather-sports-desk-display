@@ -2,6 +2,7 @@
 #include "ui_fonts.h"
 #include "wx_icons.h"
 #include "team_logos.h"
+#include "moon_icons.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -667,6 +668,341 @@ void ui_show_team(const sched_view_t *v, ui_team_t team, const char *clock, cons
         set_text(T.note_small, v->note_small);
     }
     if (lv_screen_active() != T.f.scr) lv_screen_load(T.f.scr);
+}
+
+/* -------------------------------------------------------------- tide screen */
+/* Mockup A6: 24-hour tide curve from now, then next high, next low, moon and sun. */
+
+#define CHART_Y   72
+#define CHART_H   180
+#define PLOT_X0   72          /* screen x of "now" */
+#define PLOT_X1   760
+#define PLOT_TOP  (CHART_Y + 34)
+#define PLOT_BOT  (CHART_Y + 132)
+#define FILL_BOT  (CHART_Y + 150)
+#define C_WATER   0x38BDF8
+#define C_WATER_FILL 0x0E3A4F
+#define TIDE_TILES_H 136
+
+typedef struct {
+    lv_obj_t *tile, *head, *icon, *big, *sub;
+} info_tile_t;
+
+static struct {
+    frame_t f;
+    lv_obj_t *chart, *empty, *now_lbl;
+    lv_obj_t *ylbl[4], *tick[8], *mark[TIDE_MARKS];
+    info_tile_t tile[4];
+    tide_view_t v;            /* copy for the draw callback */
+} D;
+
+static float plot_y(float ft)
+{
+    float span = D.v.hi_ft - D.v.lo_ft;
+    return PLOT_BOT - (ft - D.v.lo_ft) / span * (PLOT_BOT - PLOT_TOP);
+}
+
+static float plot_x(float x) { return PLOT_X0 + x * (PLOT_X1 - PLOT_X0); }
+
+static void line(lv_layer_t *layer, float x1, float y1, float x2, float y2, uint32_t color, int w)
+{
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.p1.x = x1; d.p1.y = y1; d.p2.x = x2; d.p2.y = y2;
+    d.color = lv_color_hex(color);
+    d.width = w;
+    d.round_start = d.round_end = w > 1;
+    lv_draw_line(layer, &d);
+}
+
+static void tri(lv_layer_t *layer, float ax, float ay, float bx, float by, float cx, float cy)
+{
+    lv_draw_triangle_dsc_t d;
+    lv_draw_triangle_dsc_init(&d);
+    d.p[0].x = ax; d.p[0].y = ay; d.p[1].x = bx; d.p[1].y = by; d.p[2].x = cx; d.p[2].y = cy;
+    d.color = lv_color_hex(C_WATER_FILL);
+    d.opa = LV_OPA_COVER;
+    lv_draw_triangle(layer, &d);
+}
+
+/* The chart object covers the whole screen width at CHART_Y; draw in screen coords. */
+static void draw_chart(lv_event_t *e)
+{
+    lv_layer_t *layer = lv_event_get_layer(e);
+    const tide_view_t *v = &D.v;
+    if (!v->have) return;
+    for (float ft = v->lo_ft; ft <= v->hi_ft + 0.01f; ft += 1)
+        line(layer, PLOT_X0, plot_y(ft), PLOT_X1, plot_y(ft), C_STRIP, 1);
+
+    float step = 1.0f / (TIDE_SAMPLES - 1);
+    for (int i = 0; i + 1 < TIDE_SAMPLES; i++) {
+        if (isnan(v->level[i]) || isnan(v->level[i + 1])) continue;
+        float x0 = plot_x(i * step), x1 = plot_x((i + 1) * step);
+        float y0 = plot_y(v->level[i]), y1 = plot_y(v->level[i + 1]);
+        /* A block under the lower end, a wedge on top: no shared diagonal edge, so
+         * no anti-aliasing seams. */
+        float yl = y0 > y1 ? y0 : y1;
+        lv_draw_rect_dsc_t r;
+        lv_draw_rect_dsc_init(&r);
+        r.bg_color = lv_color_hex(C_WATER_FILL);
+        r.bg_opa = LV_OPA_COVER;
+        lv_area_t a = { (int32_t)x0, (int32_t)yl, (int32_t)x1 + 1, FILL_BOT };
+        lv_draw_rect(layer, &r, &a);
+        tri(layer, x0, y0, x1, y1, y0 > y1 ? x0 : x1, yl + 1);
+    }
+    for (int i = 0; i + 1 < TIDE_SAMPLES; i++) {
+        if (isnan(v->level[i]) || isnan(v->level[i + 1])) continue;
+        line(layer, plot_x(i * step), plot_y(v->level[i]), plot_x((i + 1) * step), plot_y(v->level[i + 1]),
+             C_WATER, 3);
+    }
+    line(layer, PLOT_X0, CHART_Y + 8, PLOT_X0, FILL_BOT, C_STALE, 2);
+
+    for (int i = 0; i < v->n_marks; i++) {
+        lv_draw_rect_dsc_t r;
+        lv_draw_rect_dsc_init(&r);
+        r.radius = LV_RADIUS_CIRCLE;
+        r.bg_color = lv_color_hex(C_VALUE);
+        r.bg_opa = LV_OPA_COVER;
+        int cx = (int)plot_x(v->marks[i].x), cy = (int)plot_y(v->marks[i].ft);
+        lv_area_t a = { cx - 5, cy - 5, cx + 5, cy + 5 };
+        lv_draw_rect(layer, &r, &a);
+    }
+}
+
+static void info_tile(lv_obj_t *parent, info_tile_t *t, bool icon)
+{
+    t->tile = box(parent);
+    lv_obj_set_height(t->tile, LV_PCT(100));
+    lv_obj_set_width(t->tile, 1);
+    lv_obj_set_flex_grow(t->tile, 1);
+    lv_obj_set_style_bg_color(t->tile, lv_color_hex(C_TILE), 0);
+    lv_obj_set_style_bg_opa(t->tile, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(t->tile, 1, 0);
+    lv_obj_set_style_border_color(t->tile, lv_color_hex(C_TILE_LINE), 0);
+    lv_obj_set_style_radius(t->tile, 12, 0);
+    lv_obj_set_style_pad_hor(t->tile, 16, 0);
+    lv_obj_set_style_pad_ver(t->tile, 14, 0);
+    lv_obj_set_style_pad_row(t->tile, 6, 0);
+    lv_obj_set_flex_flow(t->tile, LV_FLEX_FLOW_COLUMN);
+    t->head = label(t->tile, &font_inter_600_13, C_LABEL);
+    lv_obj_set_style_text_letter_space(t->head, 1, 0);
+    lv_obj_t *r = box(t->tile);
+    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(r, 8, 0);
+    if (icon) {
+        t->icon = lv_image_create(r);
+        lv_obj_remove_flag(t->icon, LV_OBJ_FLAG_CLICKABLE);
+    }
+    t->big = label(r, &font_inter_600_26, C_VALUE);
+    lv_obj_set_flex_grow(t->big, 1);
+    lv_obj_set_width(t->big, 1);
+    lv_obj_set_height(t->big, lv_font_get_line_height(&font_inter_600_26));
+    lv_label_set_long_mode(t->big, LV_LABEL_LONG_DOT);
+    t->sub = label(t->tile, &font_inter_400_15, C_SUB);
+    lv_obj_set_size(t->sub, LV_PCT(100), lv_font_get_line_height(&font_inter_400_15));
+    lv_label_set_long_mode(t->sub, LV_LABEL_LONG_DOT);
+}
+
+static void build_tides(void)
+{
+    frame_build(&D.f, "");
+    lv_obj_set_style_text_font(D.f.sub, &font_inter_400_15, 0);
+    lv_obj_set_style_text_color(D.f.sub, lv_color_hex(C_LABEL), 0);
+    lv_obj_set_style_pad_bottom(D.f.sub, 4, 0);
+
+    D.chart = box(D.f.scr);
+    lv_obj_set_pos(D.chart, 0, 0);
+    lv_obj_set_size(D.chart, SCR_W, CHART_Y + CHART_H);
+    lv_obj_add_event_cb(D.chart, draw_chart, LV_EVENT_DRAW_MAIN, NULL);
+
+    for (int i = 0; i < 4; i++) {
+        D.ylbl[i] = label(D.chart, &font_inter_400_14, C_LABEL);
+        lv_obj_set_width(D.ylbl[i], PLOT_X0 - 16);
+        lv_obj_set_style_text_align(D.ylbl[i], LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    for (int i = 0; i < 8; i++) D.tick[i] = label(D.chart, &font_inter_400_14, C_LABEL);
+    for (int i = 0; i < TIDE_MARKS; i++) D.mark[i] = label(D.chart, &font_inter_600_18, C_VALUE);
+    D.now_lbl = label(D.chart, &font_inter_600_13, C_STALE);
+    lv_obj_set_pos(D.now_lbl, PLOT_X0 + 8, CHART_Y + 6);
+
+    lv_obj_t *row = box(D.f.scr);
+    lv_obj_set_pos(row, 0, BODY_H - TIDE_TILES_H);
+    lv_obj_set_size(row, SCR_W, TIDE_TILES_H);
+    lv_obj_set_style_pad_hor(row, 16, 0);
+    lv_obj_set_style_pad_bottom(row, 16, 0);
+    lv_obj_set_style_pad_column(row, 12, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    for (int i = 0; i < 4; i++) info_tile(row, &D.tile[i], i == 2);
+
+    D.empty = label(D.f.scr, &font_inter_400_18, C_SUB);
+    lv_obj_align(D.empty, LV_ALIGN_TOP_MID, 0, CHART_Y + 70);
+}
+
+static void place_label(lv_obj_t *l, const char *text, int x, int y, lv_align_t align, int min_x)
+{
+    set_text(l, text);
+    lv_obj_remove_flag(l, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(l);
+    int w = lv_obj_get_width(l);
+    if (align == LV_ALIGN_CENTER) x -= w / 2;
+    if (x < min_x) x = min_x;
+    if (x + w > SCR_W - 8) x = SCR_W - 8 - w;
+    lv_obj_set_pos(l, x, y);
+}
+
+void ui_show_tides(const tide_view_t *v, const char *title, const char *sub, const char *clock,
+                   const char *date, ui_pager_t pg)
+{
+    if (!D.f.scr) build_tides();
+    D.v = *v;
+    set_text(D.f.title, title ? title : "");
+    frame_set(&D.f, sub, NULL, clock, date, pg);
+
+    show(D.empty, !v->have);
+    set_text(D.empty, "Getting the tide predictions\xE2\x80\xA6");
+    show(D.now_lbl, v->have);
+    set_text(D.now_lbl, v->now_label);
+    int n = 0;
+    if (v->have) {
+        for (float ft = v->lo_ft; ft <= v->hi_ft + 0.01f && n < 4; ft += 1, n++) {
+            char b[16];
+            if (ft < 0) snprintf(b, sizeof b, "\xE2\x88\x92%d ft", (int)-ft);
+            else snprintf(b, sizeof b, "%d ft", (int)ft);
+            set_text(D.ylbl[n], b);
+            lv_obj_set_pos(D.ylbl[n], 0, (int)plot_y(ft) - 9);
+            lv_obj_remove_flag(D.ylbl[n], LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    for (; n < 4; n++) lv_obj_add_flag(D.ylbl[n], LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 8; i++) {
+        if (!v->have || i >= v->n_ticks) {
+            lv_obj_add_flag(D.tick[i], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        place_label(D.tick[i], v->ticks[i].label, (int)plot_x(v->ticks[i].x), FILL_BOT + 6, LV_ALIGN_CENTER, 8);
+    }
+    for (int i = 0; i < TIDE_MARKS; i++) {
+        if (!v->have || i >= v->n_marks) {
+            lv_obj_add_flag(D.mark[i], LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        const tide_mark_t *m = &v->marks[i];
+        int y = (int)plot_y(m->ft);
+        place_label(D.mark[i], m->label, (int)plot_x(m->x), m->high ? y - 30 : y + 9, LV_ALIGN_CENTER, PLOT_X0 + 6);
+    }
+    lv_obj_invalidate(D.chart);
+
+    static const char *const heads[4] = { "NEXT HIGH", "NEXT LOW", "MOON", "" };
+    const char *big[4] = { v->next_high_time, v->next_low_time, v->moon_name, v->sun_rise };
+    const char *subs[4] = { v->next_high_sub, v->next_low_sub, v->moon_sub, v->sun_sub };
+    for (int i = 0; i < 4; i++) {
+        info_tile_t *t = &D.tile[i];
+        bool on = i >= 2 || v->have;
+        show(t->tile, on);
+        if (i == 3) {
+            char h[32];
+            snprintf(h, sizeof h, "%s", v->sun_title);
+            for (char *c = h; *c; c++) if (*c >= 'a' && *c <= 'z') *c -= 32;
+            set_text(t->head, h);
+        } else {
+            set_text(t->head, heads[i]);
+        }
+        set_text(t->big, big[i]);
+        set_text(t->sub, subs[i]);
+    }
+    if (D.tile[2].icon) {
+        const lv_image_dsc_t *m = moon_icons[v->moon.phase % 8];
+        if (lv_image_get_src(D.tile[2].icon) != m) lv_image_set_src(D.tile[2].icon, m);
+    }
+    if (lv_screen_active() != D.f.scr) lv_screen_load(D.f.scr);
+}
+
+/* ------------------------------------------------------------ garden screen */
+/* Mockup A7: quote of the day, frost check for both places. */
+
+#define C_GARDEN     0x86EFAC
+#define C_FROST_BG   0x2A2111
+#define C_FROST_LINE 0x5C4513
+#define FROST_H      92
+
+static struct {
+    frame_t f;
+    lv_obj_t *quote, *author;
+    lv_obj_t *tile[2], *ttl[2], *tsub[2];
+} G2;
+
+static void build_garden(void)
+{
+    frame_build(&G2.f, "In the garden");
+    lv_obj_set_style_text_color(G2.f.title, lv_color_hex(C_GARDEN), 0);
+    lv_obj_set_style_text_font(G2.f.sub, &font_inter_400_15, 0);
+    lv_obj_set_style_text_color(G2.f.sub, lv_color_hex(C_LABEL), 0);
+    lv_obj_set_style_pad_bottom(G2.f.sub, 4, 0);
+
+    lv_obj_t *col = box(G2.f.scr);
+    lv_obj_set_pos(col, 0, 72);
+    lv_obj_set_size(col, SCR_W, BODY_H - 72 - FROST_H);
+    lv_obj_set_style_pad_hor(col, 64, 0);
+    lv_obj_set_style_pad_row(col, 18, 0);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    G2.quote = label(col, &font_lora_500i_40, C_VALUE);
+    lv_obj_set_width(G2.quote, SCR_W - 128);
+    G2.author = label(col, &font_inter_400_18, C_SUB);
+
+    lv_obj_t *row = box(G2.f.scr);
+    lv_obj_set_pos(row, 0, BODY_H - FROST_H);
+    lv_obj_set_size(row, SCR_W, FROST_H);
+    lv_obj_set_style_pad_hor(row, 16, 0);
+    lv_obj_set_style_pad_bottom(row, 16, 0);
+    lv_obj_set_style_pad_column(row, 12, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    for (int i = 0; i < 2; i++) {
+        lv_obj_t *t = G2.tile[i] = box(row);
+        lv_obj_set_height(t, LV_PCT(100));
+        lv_obj_set_width(t, 1);
+        lv_obj_set_flex_grow(t, 1);
+        lv_obj_set_style_bg_opa(t, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(t, 1, 0);
+        lv_obj_set_style_radius(t, 12, 0);
+        lv_obj_set_style_pad_hor(t, 18, 0);
+        lv_obj_set_style_pad_row(t, 3, 0);
+        lv_obj_set_flex_flow(t, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_flex_align(t, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+        G2.ttl[i] = label(t, &font_inter_600_18, C_VALUE);
+        G2.tsub[i] = label(t, &font_inter_400_15, C_SUB);
+    }
+}
+
+void ui_show_garden(const garden_quote_t *q, const garden_frost_t *frost, int n_frost, const char *sub,
+                    const char *clock, const char *date, ui_pager_t pg)
+{
+    if (!G2.f.scr) build_garden();
+    frame_set(&G2.f, sub, NULL, clock, date, pg);
+    char text[200], who[120];
+    size_t len = strlen(q->text);
+    snprintf(text, sizeof text, "\xE2\x80\x9C%s\xE2\x80\x9D", q->text);
+    const lv_font_t *font = len <= 40 ? &font_lora_500i_52 : len <= 95 ? &font_lora_500i_40 : &font_lora_500i_32;
+    lv_obj_set_style_text_font(G2.quote, font, 0);
+    lv_obj_set_style_text_line_space(G2.quote, len <= 40 ? 4 : 6, 0);
+    set_text(G2.quote, text);
+    if (q->source && q->source[0]) snprintf(who, sizeof who, "%s, %s", q->author, q->source);
+    else snprintf(who, sizeof who, "%s", q->author);
+    set_text(G2.author, who);
+
+    for (int i = 0; i < 2; i++) {
+        show(G2.tile[i], i < n_frost);
+        if (i >= n_frost) continue;
+        const garden_frost_t *f = &frost[i];
+        lv_obj_set_style_bg_color(G2.tile[i], lv_color_hex(f->frost ? C_FROST_BG : C_TILE), 0);
+        lv_obj_set_style_border_color(G2.tile[i], lv_color_hex(f->frost ? C_FROST_LINE : C_TILE_LINE), 0);
+        lv_obj_set_style_text_color(G2.ttl[i], lv_color_hex(f->frost ? C_STALE : C_VALUE), 0);
+        set_text(G2.ttl[i], f->title);
+        set_text(G2.tsub[i], f->sub);
+    }
+    if (lv_screen_active() != G2.f.scr) lv_screen_load(G2.f.scr);
 }
 
 /* ------------------------------------------------------------ no Wi-Fi screen */

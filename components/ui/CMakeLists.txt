@@ -1,5 +1,5 @@
 file(GLOB UI_FONTS "${CMAKE_CURRENT_LIST_DIR}/fonts/*.c")
 idf_component_register(
-    SRCS "ui.c" "icons/wx_icons.c" "icons/team_logos.c" ${UI_FONTS}
+    SRCS "ui.c" "icons/wx_icons.c" "icons/team_logos.c" "icons/moon_icons.c" ${UI_FONTS}
     INCLUDE_DIRS "include" "icons"
-    REQUIRES lvgl wx sched)
+    REQUIRES lvgl wx sched tide garden)

@@ -6,6 +6,8 @@
 #include "lvgl.h"
 #include "wx_view.h"
 #include "sched_view.h"
+#include "tide_view.h"
+#include "garden.h"
 
 typedef struct {
     void (*on_open_setup)(void);   /* gear in the bottom strip, "Set up Wi-Fi" on no-Wi-Fi */
@@ -35,6 +37,14 @@ void ui_show_weather(const wx_view_t *v, const char *title, const char *sub, con
 /* Team schedule (A3-A5). */
 typedef enum { UI_TEAM_RAVENS, UI_TEAM_ORIOLES, UI_TEAM_STLCITY, UI_TEAM_COUNT } ui_team_t;
 void ui_show_team(const sched_view_t *v, ui_team_t team, const char *clock, const char *date, ui_pager_t pg);
+
+/* Tides, moon and sun (A6). title "Tides, Manatee River". */
+void ui_show_tides(const tide_view_t *v, const char *title, const char *sub, const char *clock,
+                   const char *date, ui_pager_t pg);
+
+/* Garden quote and frost tiles (A7). sub "Thought for Tuesday, December 15". */
+void ui_show_garden(const garden_quote_t *q, const garden_frost_t *frost, int n_frost, const char *sub,
+                    const char *clock, const char *date, ui_pager_t pg);
 
 /* place: top-left label. ssid: network it can't reach. last: extra line, may be "". */
 void ui_show_no_wifi(const char *place, const char *time, const char *ssid, const char *last);
