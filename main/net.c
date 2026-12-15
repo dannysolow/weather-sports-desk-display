@@ -13,6 +13,7 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "freertos/timers.h"
 
@@ -27,6 +28,7 @@ static volatile bool s_paused;
 static volatile int s_last_reason;
 static volatile uint32_t s_disconnects;
 static TimerHandle_t s_retry;
+static SemaphoreHandle_t s_http_lock; /* one HTTPS request at a time: TLS needs ~40 KB internal RAM each */
 
 static void retry_cb(TimerHandle_t t)
 {
@@ -54,6 +56,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 void net_init(void)
 {
+    s_http_lock = xSemaphoreCreateMutex();
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_create_default_wifi_sta();
@@ -218,11 +221,16 @@ int net_https_get(const char *url, char *buf, size_t cap)
         .user_data = &sink,
         .buffer_size = 2048,
     };
+    if (s_http_lock) xSemaphoreTake(s_http_lock, portMAX_DELAY);
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
-    if (!c) return -1;
+    if (!c) {
+        if (s_http_lock) xSemaphoreGive(s_http_lock);
+        return -1;
+    }
     esp_err_t err = esp_http_client_perform(c);
     int status = esp_http_client_get_status_code(c);
     esp_http_client_cleanup(c);
+    if (s_http_lock) xSemaphoreGive(s_http_lock);
     if (err != ESP_OK || (status != 200 && status != 204) || sink.overflow) {
         ESP_LOGW(TAG, "GET failed: %s, HTTP %d%s", esp_err_to_name(err), status,
                  sink.overflow ? ", response too big" : "");

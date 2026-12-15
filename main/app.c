@@ -5,6 +5,7 @@
 #include "portal.h"
 #include "settings.h"
 #include "weather.h"
+#include "games.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +25,7 @@
 #include "fmt.h"
 #include "pages.h"
 #include "ui.h"
+#include "sched_view.h"
 
 static const char *TAG = "app";
 
@@ -61,6 +63,9 @@ static uint32_t s_wx_seq;
 static wx_obs_t s_obs;          /* render scratch, too big for the stack */
 static wx_forecast_t s_fc;
 static wx_view_t s_view;
+static uint32_t s_games_seq;
+static sched_t s_sched;
+static sched_view_t s_sview;
 
 /* ----------------------------------------------------------------- render */
 
@@ -88,6 +93,11 @@ static void render(time_t now)
             weather_get(p->place, &s_obs, &s_fc, &ho, &hf);
             wx_view_build(ho ? &s_obs : NULL, hf ? &s_fc : NULL, now, &s_view);
             ui_show_weather(&s_view, pl->label, pl->sub, clock, date, pg);
+        } else if (p->kind == PAGE_TEAM) {
+            time_t updated = 0;
+            bool have = games_get(p->place, &s_sched, &updated);
+            sched_view_build(have ? &s_sched : NULL, updated, now, &s_sview);
+            ui_show_team(&s_sview, (ui_team_t)p->place, clock, date, pg);
         } else {
             ui_show_placeholder(p->title, p->sub, p->body, clock, date, pg);
         }
@@ -206,14 +216,15 @@ static void build_info(char *out, size_t len)
 {
     int64_t up = esp_timer_get_time() / 1000000;
     weather_stats_t ws = weather_stats();
+    games_stats_t gs = games_stats();
     char ago[24] = "never";
     if (ws.last_ok) snprintf(ago, sizeof ago, "%ld min ago", (long)((time(NULL) - ws.last_ok) / 60));
-    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n%u KB free, low %u KB\nweather %s\n%u ok, %u failed",
+    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n%u KB free, low %u KB\nweather %s\n%u ok, %u failed; games %u ok, %u failed",
              esp_app_get_description()->version, (int)(up / 86400), (int)(up / 3600 % 24),
              (int)(up / 60 % 60), reset_name(esp_reset_reason()),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024), ago,
-             (unsigned)ws.ok, (unsigned)ws.failed);
+             (unsigned)ws.ok, (unsigned)ws.failed, (unsigned)gs.ok, (unsigned)gs.failed);
 }
 
 static void show_setup_cb(void *arg)
@@ -221,7 +232,7 @@ static void show_setup_cb(void *arg)
     const portal_info_t *p = arg;
     ui_show_setup(p->qr, p->ssid, p->pass, p->url);
     ui_setup_status("");
-    char info[192];
+    char info[256];
     build_info(info, sizeof info);
     ui_setup_info(info);
 }
@@ -362,9 +373,15 @@ static void app_task(void *arg)
     for (;;) {
         handle_setup();
         weather_set_paused(s_in_setup);
+        games_set_paused(s_in_setup);
         uint32_t seq = weather_seq();
         if (seq != s_wx_seq) {
             s_wx_seq = seq;
+            s_dirty = true;
+        }
+        seq = games_seq();
+        if (seq != s_games_seq) {
+            s_games_seq = seq;
             s_dirty = true;
         }
         time_t now = time(NULL);
@@ -431,5 +448,6 @@ void app_start(void)
     if (settings_has_wifi(&s_cfg)) net_connect(s_cfg.wifi_ssid, s_cfg.wifi_pass);
     /* Core 0, with Wi-Fi; the panel and LVGL are on core 1. */
     weather_start(&s_cfg);
+    games_start();
     xTaskCreatePinnedToCore(app_task, "app", 8192, NULL, 4, &s_app_task, 0);
 }

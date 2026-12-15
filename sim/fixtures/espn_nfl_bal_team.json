@@ -1,0 +1,9 @@
+{"team":{"id":"33","abbreviation":"BAL","displayName":"Baltimore Ravens","standingSummary":"4th in AFC North",
+"record":{"items":[{"description":"Overall Record","type":"total","summary":"4-9","stats":[{"name":"wins","value":4.0}]}]},
+"nextEvent":[{"id":"401773100","date":"2027-01-17T21:30Z","name":"Baltimore Ravens at Buffalo Bills","seasonType":{"id":"3","type":3,"name":"Postseason"},"timeValid":true,
+ "competitions":[{"id":"401773100","date":"2027-01-17T21:30Z","venue":{"fullName":"Highmark Stadium"},
+  "competitors":[{"id":"2","homeAway":"home","team":{"id":"2","displayName":"Buffalo Bills","shortDisplayName":"Bills"},"score":{"value":0,"displayValue":"0"}},
+  {"id":"33","homeAway":"away","team":{"id":"33","displayName":"Baltimore Ravens","shortDisplayName":"Ravens"},"score":{"value":0,"displayValue":"0"}}],
+  "notes":[{"type":"event","headline":"AFC Wild Card Playoffs"}],
+  "broadcasts":[{"media":{"shortName":"NBC"}}],
+  "status":{"type":{"name":"STATUS_SCHEDULED","state":"pre","completed":false}}}]}]}}
