@@ -1,0 +1,11 @@
+{
+ "properties": {
+  "@id": "https://api.weather.gov/points/39.2673,-76.7983",
+  "cwa": "LWX",
+  "gridId": "LWX",
+  "gridX": 103,
+  "gridY": 89,
+  "forecast": "https://api.weather.gov/gridpoints/LWX/103,89/forecast",
+  "observationStations": "https://api.weather.gov/gridpoints/LWX/103,89/stations"
+ }
+}

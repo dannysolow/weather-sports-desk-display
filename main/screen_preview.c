@@ -1,6 +1,9 @@
 #include "screen_preview.h"
 #include "pages.h"
+#include "settings.h"
 #include "ui.h"
+#include "weather.h"
+#include <time.h>
 
 #define STEP_MS 4000
 
@@ -12,8 +15,22 @@ static void show_step(int step)
 {
     if (step < k_n_pages) {
         const page_def_t *p = &k_pages[step];
-        ui_show_placeholder(p->title, p->sub, p->body, "6:47 PM", "Tue, Dec 8 \xC2\xB7 Eastern",
-                            (ui_pager_t){ .page = step, .pages = k_n_pages });
+        ui_pager_t pg = { .page = step, .pages = k_n_pages };
+        if (p->kind == PAGE_WEATHER) {
+            /* Whatever has been fetched so far (or the loading state). */
+            static settings_t cfg;
+            static wx_obs_t obs;
+            static wx_forecast_t fc;
+            static wx_view_t v;
+            bool ho, hf;
+            settings_load(&cfg);
+            weather_get(p->place, &obs, &fc, &ho, &hf);
+            wx_view_build(ho ? &obs : NULL, hf ? &fc : NULL, time(NULL), &v);
+            ui_show_weather(&v, cfg.place[p->place].label, cfg.place[p->place].sub, "6:47 PM",
+                            "Tue, Dec 8 \xC2\xB7 Eastern", pg);
+        } else {
+            ui_show_placeholder(p->title, p->sub, p->body, "6:47 PM", "Tue, Dec 8 \xC2\xB7 Eastern", pg);
+        }
     } else if (step == k_n_pages) {
         ui_show_no_wifi("Ellicott City", "6:47 PM", "HomeNetwork", "");
     } else if (step == k_n_pages + 1) {

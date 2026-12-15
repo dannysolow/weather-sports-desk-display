@@ -6,8 +6,11 @@
 #define SETTINGS_PLACES 2
 
 typedef struct {
-    char label[24];     /* "Ellicott City" */
-    double lat, lon;    /* for the NWS forecast grid and sunrise/sunset */
+    char label[24];     /* screen title, "Ellicott City, MD" */
+    char sub[40];       /* next to the title, "21042 · obs. BWI airport" */
+    double lat, lon;    /* NWS grid lookup, sunrise/sunset */
+    char grid[24];      /* NWS forecast grid, "LWX/103,89"; looked up from lat/lon if empty */
+    char station[8];    /* NWS observation station, "KBWI" */
 } place_t;
 
 typedef struct {

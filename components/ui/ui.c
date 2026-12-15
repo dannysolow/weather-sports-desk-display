@@ -1,5 +1,6 @@
 #include "ui.h"
 #include "ui_fonts.h"
+#include "wx_icons.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@
 #define C_VALUE     0xF8FAFC
 #define C_SUB       0xCBD5E1
 #define C_ACCENT    0x1D4ED8
+#define C_WET       0x7DD3FC
 #define C_STALE     0xFBBF24
 #define C_BUTTON    0x1D4ED8
 
@@ -83,10 +85,30 @@ static void clicked_cancel_setup(lv_event_t *e)
     if (s_cb.on_cancel_setup) s_cb.on_cancel_setup();
 }
 
+/* A swipe also ends in a release, which LVGL may report as a click: ignore clicks
+ * right after a swipe so it doesn't also pause the rotation. */
+static uint32_t s_swiped_at;
+#define SWIPE_CLICK_GUARD_MS 400
+
 static void clicked_screen(lv_event_t *e)
 {
     (void)e;
+    if (s_swiped_at && lv_tick_elaps(s_swiped_at) < SWIPE_CLICK_GUARD_MS) return;
     if (s_cb.on_tap) s_cb.on_tap();
+}
+
+static void swiped_screen(lv_event_t *e)
+{
+    (void)e;
+    lv_indev_t *in = lv_indev_active();
+    if (!in) return;
+    lv_dir_t dir = lv_indev_get_gesture_dir(in);
+    if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return;
+    s_swiped_at = lv_tick_get();
+    if (!s_swiped_at) s_swiped_at = 1;
+    lv_indev_wait_release(in);
+    /* Finger moves left: next screen, like turning a page. */
+    if (s_cb.on_swipe) s_cb.on_swipe(dir == LV_DIR_LEFT ? 1 : -1);
 }
 
 /* ------------------------------------------------------------------ pager */
@@ -173,6 +195,7 @@ static void frame_build(frame_t *f, const char *title)
 {
     f->scr = make_screen();
     lv_obj_add_event_cb(f->scr, clicked_screen, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(f->scr, swiped_screen, LV_EVENT_GESTURE, NULL);
 
     lv_obj_t *head = box(f->scr);
     lv_obj_set_pos(head, 0, 0);
@@ -264,6 +287,184 @@ void ui_show_placeholder(const char *title, const char *sub, const char *body, c
     set_text(P.body, body ? body : "");
     frame_set(&P.f, sub, NULL, clock, date, pg);
     if (lv_screen_active() != P.f.scr) lv_screen_load(P.f.scr);
+}
+
+/* ------------------------------------------------------------ weather screen */
+/* Mockup A1/A2: header, big "now" row, four day tiles above the bottom strip. */
+
+#define DAY_TILES_H 150
+
+static lv_obj_t *icon_image(lv_obj_t *parent, int size, uint32_t color)
+{
+    lv_obj_t *img = lv_image_create(parent);
+    lv_obj_set_size(img, size, size);
+    lv_obj_set_style_image_recolor(img, lv_color_hex(color), 0);
+    lv_obj_set_style_image_recolor_opa(img, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+    return img;
+}
+
+static void set_icon(lv_obj_t *img, const lv_image_dsc_t *const *set, wx_icon_t icon)
+{
+    const lv_image_dsc_t *d = icon > WX_ICON_NONE && icon < WX_ICON_COUNT ? set[icon] : NULL;
+    if (!d) {
+        lv_obj_add_flag(img, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_remove_flag(img, LV_OBJ_FLAG_HIDDEN);
+    if (lv_image_get_src(img) != d) lv_image_set_src(img, d);
+}
+
+typedef struct {
+    lv_obj_t *tile, *dow, *icon, *hi, *lo, *text, *pop;
+} day_tile_t;
+
+static struct {
+    frame_t f;
+    lv_obj_t *icon, *temp, *cond, *outlook, *wind, *hum, *empty;
+    lv_obj_t *now_row, *days_row;
+    day_tile_t day[WX_DAYS];
+} X;
+
+static lv_obj_t *kv_line(lv_obj_t *parent, const char *key, lv_obj_t **value)
+{
+    lv_obj_t *row = box(parent);
+    lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, 6, 0);
+    lv_obj_t *k = label(row, &font_inter_400_16, C_LABEL);
+    lv_label_set_text(k, key);
+    *value = label(row, &font_inter_400_16, C_SUB);
+    return row;
+}
+
+static void build_weather(void)
+{
+    frame_build(&X.f, "");
+    lv_obj_set_style_text_font(X.f.title, &font_inter_700_30, 0);
+    lv_obj_set_style_text_font(X.f.sub, &font_inter_400_15, 0);
+    lv_obj_set_style_text_color(X.f.sub, lv_color_hex(C_LABEL), 0);
+    lv_obj_set_style_pad_bottom(X.f.sub, 5, 0);
+    lv_obj_set_style_text_font(X.f.right, &font_inter_400_14, 0);
+
+    X.now_row = box(X.f.scr);
+    lv_obj_set_pos(X.now_row, 0, 72);
+    lv_obj_set_size(X.now_row, SCR_W, BODY_H - 72 - DAY_TILES_H);
+    lv_obj_set_style_pad_hor(X.now_row, 24, 0);
+    lv_obj_set_style_pad_column(X.now_row, 28, 0);
+    lv_obj_set_flex_flow(X.now_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(X.now_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    X.icon = icon_image(X.now_row, 112, C_SUB);
+    X.temp = label(X.now_row, &font_inter_800_104, C_VALUE);
+    lv_obj_set_style_text_letter_space(X.temp, -3, 0);
+
+    lv_obj_t *mid = box(X.now_row);
+    lv_obj_set_size(mid, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(mid, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(mid, 6, 0);
+    X.cond = label(mid, &font_inter_600_26, C_VALUE);
+    lv_label_set_long_mode(X.cond, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(X.cond, LV_SIZE_CONTENT, lv_font_get_line_height(&font_inter_600_26));
+    lv_obj_set_style_max_width(X.cond, 300, 0);
+    X.outlook = label(mid, &font_inter_400_17, C_SUB);
+
+    lv_obj_set_height(spacer(X.now_row), 1);
+
+    lv_obj_t *right = box(X.now_row);
+    lv_obj_set_size(right, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(right, 10, 0);
+    kv_line(right, "Wind", &X.wind);
+    kv_line(right, "Humidity", &X.hum);
+
+    X.days_row = box(X.f.scr);
+    lv_obj_set_pos(X.days_row, 0, BODY_H - DAY_TILES_H);
+    lv_obj_set_size(X.days_row, SCR_W, DAY_TILES_H);
+    lv_obj_set_style_pad_hor(X.days_row, 16, 0);
+    lv_obj_set_style_pad_bottom(X.days_row, 16, 0);
+    lv_obj_set_style_pad_column(X.days_row, 12, 0);
+    lv_obj_set_flex_flow(X.days_row, LV_FLEX_FLOW_ROW);
+
+    for (int i = 0; i < WX_DAYS; i++) {
+        day_tile_t *d = &X.day[i];
+        d->tile = box(X.days_row);
+        lv_obj_set_height(d->tile, LV_PCT(100));
+        lv_obj_set_flex_grow(d->tile, 1);
+        lv_obj_set_width(d->tile, 1); /* equal widths: flex-grow shares the rest */
+        lv_obj_set_style_bg_color(d->tile, lv_color_hex(C_TILE), 0);
+        lv_obj_set_style_bg_opa(d->tile, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(d->tile, 1, 0);
+        lv_obj_set_style_border_color(d->tile, lv_color_hex(C_TILE_LINE), 0);
+        lv_obj_set_style_radius(d->tile, 12, 0);
+        lv_obj_set_style_pad_hor(d->tile, 16, 0);
+        lv_obj_set_style_pad_ver(d->tile, 12, 0);
+        lv_obj_set_style_pad_row(d->tile, 4, 0);
+        lv_obj_set_flex_flow(d->tile, LV_FLEX_FLOW_COLUMN);
+
+        d->dow = label(d->tile, &font_inter_600_13, C_LABEL);
+        lv_obj_set_style_text_letter_space(d->dow, 1, 0);
+        lv_obj_t *r = box(d->tile);
+        lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+        lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(r, 10, 0);
+        d->icon = icon_image(r, 34, C_SUB);
+        d->hi = label(r, &font_inter_700_30, C_VALUE);
+        d->lo = label(r, &font_inter_400_18, C_LABEL);
+        d->text = label(d->tile, &font_inter_400_15, C_SUB);
+        lv_obj_set_size(d->text, LV_PCT(100), lv_font_get_line_height(&font_inter_400_15));
+        lv_label_set_long_mode(d->text, LV_LABEL_LONG_DOT);
+        d->pop = label(d->tile, &font_inter_400_14, C_LABEL);
+    }
+
+    X.empty = label(X.f.scr, &font_inter_400_18, C_SUB);
+    lv_obj_align(X.empty, LV_ALIGN_CENTER, 0, -20);
+}
+
+void ui_show_weather(const wx_view_t *v, const char *title, const char *sub, const char *clock,
+                     const char *date, ui_pager_t pg)
+{
+    if (!X.f.scr) build_weather();
+    set_text(X.f.title, title ? title : "");
+    frame_set(&X.f, sub, v->updated, clock, date, pg);
+    lv_obj_set_style_text_color(X.f.right, lv_color_hex(v->stale ? C_STALE : C_LABEL), 0);
+
+    if (!v->have) {
+        lv_obj_add_flag(X.now_row, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(X.days_row, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(X.empty, LV_OBJ_FLAG_HIDDEN);
+        set_text(X.empty, "Getting the forecast\xE2\x80\xA6");
+    } else {
+        lv_obj_remove_flag(X.now_row, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(X.empty, LV_OBJ_FLAG_HIDDEN);
+        set_icon(X.icon, wx_icons_112, v->icon);
+        set_text(X.temp, v->temp);
+        set_text(X.cond, v->cond);
+        set_text(X.outlook, v->outlook);
+        set_text(X.wind, v->wind);
+        set_text(X.hum, v->humidity);
+
+        if (v->n_days) lv_obj_remove_flag(X.days_row, LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(X.days_row, LV_OBJ_FLAG_HIDDEN);
+        for (int i = 0; i < WX_DAYS; i++) {
+            day_tile_t *d = &X.day[i];
+            if (i >= v->n_days) {
+                lv_obj_add_flag(d->tile, LV_OBJ_FLAG_HIDDEN);
+                continue;
+            }
+            const wx_day_t *w = &v->days[i];
+            lv_obj_remove_flag(d->tile, LV_OBJ_FLAG_HIDDEN);
+            set_text(d->dow, w->dow);
+            set_icon(d->icon, wx_icons_34, w->icon);
+            set_text(d->hi, w->hi);
+            set_text(d->lo, w->lo);
+            set_text(d->text, w->text);
+            set_text(d->pop, w->pop);
+            lv_obj_set_style_text_color(d->pop, lv_color_hex(w->wet ? C_WET : C_LABEL), 0);
+        }
+    }
+    if (lv_screen_active() != X.f.scr) lv_screen_load(X.f.scr);
 }
 
 /* ------------------------------------------------------------ no Wi-Fi screen */

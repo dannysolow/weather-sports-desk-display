@@ -8,6 +8,8 @@
 #include "lvgl.h"
 #include "src/libs/lodepng/lodepng.h"
 #include "fmt.h"
+#include "wx.h"
+#include "wx_view.h"
 #include "pages.h"
 #include "ui.h"
 
@@ -51,6 +53,24 @@ static void save_png(const char *dir, const char *name)
     printf("wrote %s\n", path);
 }
 
+static char *load(const char *name)
+{
+    static char bufs[2][65536];
+    static int next;
+    char *b = bufs[next++ % 2];
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", FIXTURE_DIR, name);
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(b, 1, sizeof bufs[0] - 1, f) : 0;
+    if (f) fclose(f);
+    if (!n) {
+        fprintf(stderr, "missing fixture %s\n", name);
+        exit(1);
+    }
+    b[n] = 0;
+    return b;
+}
+
 static void render(lv_display_t *disp, const char *dir, const char *name)
 {
     /* Let layouts and any animations settle. */
@@ -79,7 +99,47 @@ int main(int argc, char **argv)
 
     ui_init(NULL);
 
-    /* Every rotating screen (placeholders until their milestones), plus a paused one. */
+    /* Weather screens from the NWS fixtures, Tue Dec 8 10:45 PM EST. */
+    {
+        const time_t now = 1796787900;
+        static const struct { const char *obs, *fc, *title, *sub, *name; } places[] = {
+            { "nws_obs_kbwi.json", "nws_forecast_lwx.json", "Ellicott City, MD",
+              "21042 \xC2\xB7 obs. BWI airport", "weather_ellicott_city" },
+            { "nws_obs_ksrq.json", "nws_forecast_tbw.json", "Parrish, FL",
+              "obs. Sarasota-Bradenton airport", "weather_parrish" },
+        };
+        char clock[16], date[48], d[24];
+        fmt_clock(now, clock, sizeof clock);
+        fmt_date(now, d, sizeof d);
+        snprintf(date, sizeof date, "%s \xC2\xB7 Eastern", d);
+        static wx_obs_t obs;
+        static wx_forecast_t fc;
+        static wx_view_t v;
+        for (int i = 0; i < 2; i++) {
+            if (!wx_parse_obs(load(places[i].obs), &obs) || !wx_parse_forecast(load(places[i].fc), &fc)) {
+                fprintf(stderr, "fixture parse failed\n");
+                return 1;
+            }
+            wx_view_build(&obs, &fc, now, &v);
+            ui_show_weather(&v, places[i].title, places[i].sub, clock, date,
+                            (ui_pager_t){ .page = i, .pages = k_n_pages });
+            render(disp, dir, places[i].name);
+        }
+        /* Next morning, with the observation 9 h old: stale, no "now" temperature. */
+        wx_parse_obs(load(places[0].obs), &obs);
+        wx_parse_forecast(load(places[0].fc), &fc);
+        wx_view_build(&obs, &fc, now + 9 * 3600, &v);
+        ui_show_weather(&v, places[0].title, places[0].sub, "7:45 AM", "Wed, Dec 9 \xC2\xB7 Eastern",
+                        (ui_pager_t){ .page = 0, .pages = k_n_pages, .paused = true });
+        render(disp, dir, "weather_stale");
+        /* Before the first fetch. */
+        wx_view_build(NULL, NULL, now, &v);
+        ui_show_weather(&v, places[1].title, places[1].sub, clock, date,
+                        (ui_pager_t){ .page = 1, .pages = k_n_pages });
+        render(disp, dir, "weather_loading");
+    }
+
+    /* The other rotating screens (placeholders until their milestones), plus a paused one. */
     {
         const time_t now = 1796773620; /* Tue Dec 8, 6:47 PM EST */
         char clock[16], date[48], d[24];
@@ -88,8 +148,9 @@ int main(int argc, char **argv)
         snprintf(date, sizeof date, "%s \xC2\xB7 Eastern", d);
         for (int i = 0; i < k_n_pages; i++) {
             const page_def_t *p = &k_pages[i];
+            if (p->kind != PAGE_PLACEHOLDER) continue;
             ui_show_placeholder(p->title, p->sub, p->body, clock, date,
-                                (ui_pager_t){ .page = i, .pages = k_n_pages, .paused = i == 2 });
+                                (ui_pager_t){ .page = i, .pages = k_n_pages, .paused = i == 3 });
             char name[32];
             snprintf(name, sizeof name, "page%d", i + 1);
             render(disp, dir, name);
