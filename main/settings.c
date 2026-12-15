@@ -19,12 +19,16 @@ static void defaults(settings_t *s)
     s->place[0].lon = -76.7983;
     strcpy(s->place[0].grid, "LWX/103,89");
     strcpy(s->place[0].station, "KBWI");
+    strcpy(s->place[0].station2, "KDMH");
+    strcpy(s->place[0].sub2, "21042 \xC2\xB7 obs. Baltimore Inner Harbor");
     strcpy(s->place[1].label, "Parrish, FL");
     strcpy(s->place[1].sub, "obs. Sarasota-Bradenton airport");
     s->place[1].lat = 27.5873;
     s->place[1].lon = -82.4243;
     strcpy(s->place[1].grid, "TBW/74,82");
     strcpy(s->place[1].station, "KSRQ");
+    strcpy(s->place[1].station2, "KTPA");
+    strcpy(s->place[1].sub2, "obs. Tampa airport");
     strcpy(s->tz, "EST5EDT,M3.2.0,M11.1.0");
     strcpy(s->tz_label, "Eastern");
 }

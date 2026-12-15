@@ -11,6 +11,8 @@ typedef struct {
     double lat, lon;    /* NWS grid lookup, sunrise/sunset */
     char grid[24];      /* NWS forecast grid, "LWX/103,89"; looked up from lat/lon if empty */
     char station[8];    /* NWS observation station, "KBWI" */
+    char station2[8];   /* fallback when the first has no recent temperature (default only) */
+    char sub2[40];      /* subtitle while the fallback is in use */
 } place_t;
 
 typedef struct {

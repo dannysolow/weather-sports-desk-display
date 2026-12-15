@@ -134,6 +134,21 @@ int main(int argc, char **argv)
     EXPECT_STR(v.days[0].text, "Patchy Fog");
     EXPECT(v.days[1].icon == WX_ICON_STORM);
 
+    /* Observation list whose newest report is all nulls: older values fill in, and the
+     * report beyond the merge window is ignored. */
+    EXPECT(wx_parse_obs(load(dir, "nws_obs_ksrq_list.json"), &obs));
+    EXPECT(obs.has_temp && obs.has_wind && obs.has_humidity);
+    EXPECT(obs.time == wx_parse_time("2026-12-09T03:25:00+00:00"));
+    EXPECT(obs.temp_f > 71.5f && obs.temp_f < 72.5f);
+    EXPECT_STR(obs.text, "Clear");
+    wx_view_build(&obs, &fc, NOW, &v);
+    EXPECT_STR(v.temp, "72\xC2\xB0");
+    EXPECT_STR(v.humidity, "83%");
+    {
+        wx_obs_t none;
+        EXPECT(!wx_parse_obs("{\"type\":\"FeatureCollection\",\"features\":[]}", &none));
+    }
+
     /* negative temperature, forecast only */
     obs.temp_f = -3.4f;
     wx_view_build(&obs, NULL, NOW, &v);

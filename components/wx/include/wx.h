@@ -48,6 +48,11 @@ typedef struct {
     wx_period_t p[WX_MAX_PERIODS];
 } wx_forecast_t;
 
+/* GET /stations/{id}/observations/latest (one Feature) or
+ * /stations/{id}/observations?limit=N (FeatureCollection, newest first: fields missing
+ * from the newest report are filled from older ones up to WX_OBS_MERGE_S back, and
+ * time is the time of the temperature reading). */
+#define WX_OBS_MERGE_S (90 * 60)
 bool wx_parse_obs(const char *json, wx_obs_t *out);
 bool wx_parse_forecast(const char *json, wx_forecast_t *out);
 

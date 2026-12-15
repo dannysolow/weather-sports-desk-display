@@ -28,3 +28,10 @@ browser (this container can't reach ESPN or MLB):
 `noaa_tides_8726278.json` is a real, unedited response saved Dec 15 2026:
 `api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&datum=MLLW&time_zone=gmt&units=english&format=json&interval=hilo&station=8726278&begin_date=20261214&range=96`
 (Redfish Point, Manatee River). Times are UTC.
+
+## Observation lists
+
+`nws_obs_ksrq_list.json` is hand-built from `nws_obs_ksrq.json` in the shape of
+`/stations/KSRQ/observations?limit=6`: a newest special report with every value null
+(one way a station ends up showing "--"), the normal report, and one older than the
+merge window that must be ignored.

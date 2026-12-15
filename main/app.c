@@ -95,7 +95,8 @@ static void render(time_t now)
             bool ho, hf;
             weather_get(p->place, &s_obs, &s_fc, &ho, &hf);
             wx_view_build(ho ? &s_obs : NULL, hf ? &s_fc : NULL, now, &s_view);
-            ui_show_weather(&s_view, pl->label, pl->sub, clock, date, pg);
+            const char *sub = weather_obs_source(p->place) && pl->sub2[0] ? pl->sub2 : pl->sub;
+            ui_show_weather(&s_view, pl->label, sub, clock, date, pg);
         } else if (p->kind == PAGE_TEAM) {
             time_t updated = 0;
             bool have = games_get(p->place, &s_sched, &updated);
@@ -225,12 +226,15 @@ static void build_info(char *out, size_t len)
     games_stats_t gs = games_stats();
     char ago[24] = "never";
     if (ws.last_ok) snprintf(ago, sizeof ago, "%ld min ago", (long)((time(NULL) - ws.last_ok) / 60));
-    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n%u KB free, low %u KB\nweather %s\n%u ok, %u failed; games %u ok, %u failed",
+    char obs0[48], obs1[48];
+    weather_obs_info(0, obs0, sizeof obs0);
+    weather_obs_info(1, obs1, sizeof obs1);
+    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n%u KB free, low %u KB\nweather %s, %u ok, %u failed\n%s\n%s\ngames %u ok, %u failed",
              esp_app_get_description()->version, (int)(up / 86400), (int)(up / 3600 % 24),
              (int)(up / 60 % 60), reset_name(esp_reset_reason()),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024), ago,
-             (unsigned)ws.ok, (unsigned)ws.failed, (unsigned)gs.ok, (unsigned)gs.failed);
+             (unsigned)ws.ok, (unsigned)ws.failed, obs0, obs1, (unsigned)gs.ok, (unsigned)gs.failed);
 }
 
 static void show_setup_cb(void *arg)
@@ -238,7 +242,7 @@ static void show_setup_cb(void *arg)
     const portal_info_t *p = arg;
     ui_show_setup(p->qr, p->ssid, p->pass, p->url);
     ui_setup_status("");
-    char info[256];
+    char info[320];
     build_info(info, sizeof info);
     ui_setup_info(info);
 }

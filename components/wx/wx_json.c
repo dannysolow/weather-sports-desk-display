@@ -103,6 +103,37 @@ static const char *str(const cJSON *o, const char *key)
     return cJSON_IsString(v) ? v->valuestring : NULL;
 }
 
+/* Fills the fields obs doesn't have yet from one observation's properties. */
+static void merge_obs(const cJSON *props, wx_obs_t *out)
+{
+    time_t t = wx_parse_time(str(props, "timestamp"));
+    if (!t) return;
+    double v;
+    if (!out->has_temp && qv(props, "temperature", &v)) {
+        out->has_temp = true;
+        out->temp_f = strstr(unit_of(props, "temperature"), "degF") ? (float)v : (float)(v * 9.0 / 5.0 + 32.0);
+        out->time = t; /* the reading's age is the temperature's age */
+    }
+    if (!out->has_wind && qv(props, "windSpeed", &v)) {
+        const char *u = unit_of(props, "windSpeed");
+        out->has_wind = true;
+        if (strstr(u, "m_s-1")) out->wind_mph = (float)(v * 2.23694);
+        else if (strstr(u, "km_h-1")) out->wind_mph = (float)(v * 0.621371);
+        else out->wind_mph = (float)v;
+        out->wind_dir = qv(props, "windDirection", &v) ? (int)lround(v) % 360 : -1;
+    }
+    if (!out->has_humidity && qv(props, "relativeHumidity", &v)) {
+        out->has_humidity = true;
+        out->humidity = (int)lround(v);
+    }
+    const char *text = str(props, "textDescription");
+    if (!out->text[0] && text && text[0]) {
+        snprintf(out->text, sizeof out->text, "%s", text);
+        out->icon = wx_icon_from_url(str(props, "icon"));
+    }
+    if (!out->time) out->time = t;
+}
+
 bool wx_parse_obs(const char *json, wx_obs_t *out)
 {
     memset(out, 0, sizeof *out);
@@ -110,31 +141,23 @@ bool wx_parse_obs(const char *json, wx_obs_t *out)
     cJSON *root = cJSON_Parse(json);
     if (!root) return false;
     const cJSON *props = cJSON_GetObjectItemCaseSensitive(root, "properties");
-    if (!cJSON_IsObject(props)) {
-        cJSON_Delete(root);
-        return false;
-    }
-    out->time = wx_parse_time(str(props, "timestamp"));
-    const char *t = str(props, "textDescription");
-    snprintf(out->text, sizeof out->text, "%s", t ? t : "");
-    out->icon = wx_icon_from_url(str(props, "icon"));
-
-    double v;
-    if (qv(props, "temperature", &v)) {
-        out->has_temp = true;
-        out->temp_f = strstr(unit_of(props, "temperature"), "degF") ? (float)v : (float)(v * 9.0 / 5.0 + 32.0);
-    }
-    if (qv(props, "windSpeed", &v)) {
-        const char *u = unit_of(props, "windSpeed");
-        out->has_wind = true;
-        if (strstr(u, "m_s-1")) out->wind_mph = (float)(v * 2.23694);
-        else if (strstr(u, "km_h-1")) out->wind_mph = (float)(v * 0.621371);
-        else out->wind_mph = (float)v;
-    }
-    if (qv(props, "windDirection", &v)) out->wind_dir = (int)lround(v) % 360;
-    if (qv(props, "relativeHumidity", &v)) {
-        out->has_humidity = true;
-        out->humidity = (int)lround(v);
+    const cJSON *features = cJSON_GetObjectItemCaseSensitive(root, "features");
+    if (cJSON_IsObject(props)) {
+        merge_obs(props, out);
+    } else if (cJSON_IsArray(features)) {
+        /* Newest first. A station's latest report often has empty fields (a special
+         * report, or values that failed quality control): take each field from the
+         * newest report that has it, within WX_OBS_MERGE_S of the newest. */
+        time_t newest = 0;
+        const cJSON *f;
+        cJSON_ArrayForEach(f, features) {
+            const cJSON *p = cJSON_GetObjectItemCaseSensitive(f, "properties");
+            time_t t = wx_parse_time(str(p, "timestamp"));
+            if (!t) continue;
+            if (!newest) newest = t;
+            if (newest - t > WX_OBS_MERGE_S) break;
+            merge_obs(p, out);
+        }
     }
     cJSON_Delete(root);
     return out->time != 0;

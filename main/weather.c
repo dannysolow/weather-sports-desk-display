@@ -1,5 +1,6 @@
 #include "weather.h"
 #include "net.h"
+#include "wx_view.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -24,6 +25,8 @@ typedef struct {
     bool have_obs, have_fc;
     time_t obs_due, fc_due;  /* uptime seconds */
     int fc_fails;
+    int obs_src;             /* 0 station, 1 station2 */
+    char obs_note[24];       /* why the fallback, or why nothing: "KSRQ no temp" */
 } place_state_t;
 
 static place_state_t *s_p;    /* PSRAM, SETTINGS_PLACES */
@@ -49,23 +52,59 @@ static bool get(const char *url)
     return n >= 0;
 }
 
+/* Recent reports (not just /latest, which is often a special report with empty
+ * fields), merged field by field. Good = a temperature under 2 hours old. */
+static bool get_obs(const char *station, wx_obs_t *o, bool *good, char *why, size_t why_len)
+{
+    char url[128];
+    snprintf(url, sizeof url, "https://api.weather.gov/stations/%s/observations?limit=6", station);
+    *good = false;
+    if (!get(url)) {
+        snprintf(why, why_len, "%s failed", station);
+        return false;
+    }
+    if (!wx_parse_obs(s_buf, o)) {
+        snprintf(why, why_len, "%s empty", station);
+        return false;
+    }
+    if (!o->has_temp) snprintf(why, why_len, "%s no temp", station);
+    else if (time(NULL) - o->time > WX_OBS_STALE_S) snprintf(why, why_len, "%s old", station);
+    else *good = true;
+    return true;
+}
+
 static void fetch_obs(place_state_t *p)
 {
-    static wx_obs_t o;
-    char url[128];
-    snprintf(url, sizeof url, "https://api.weather.gov/stations/%s/observations/latest", p->cfg.station);
-    bool ok = get(url) && wx_parse_obs(s_buf, &o);
-    p->obs_due = uptime_s() + (ok ? OBS_EVERY_S : RETRY_S);
-    if (!ok) {
-        ESP_LOGW(TAG, "%s observation failed", p->cfg.station);
+    static wx_obs_t a, b;
+    char why[24] = "", why2[24] = "";
+    bool good_a, good_b = false;
+    bool ok_a = get_obs(p->cfg.station, &a, &good_a, why, sizeof why);
+    bool ok_b = false;
+    if (!good_a && p->cfg.station2[0]) ok_b = get_obs(p->cfg.station2, &b, &good_b, why2, sizeof why2);
+
+    const wx_obs_t *use = NULL;
+    int src = 0;
+    if (good_a) use = &a;
+    else if (good_b) { use = &b; src = 1; }
+    else if (ok_a) use = &a;
+    else if (ok_b) { use = &b; src = 1; }
+
+    p->obs_due = uptime_s() + (use ? OBS_EVERY_S : RETRY_S);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    snprintf(p->obs_note, sizeof p->obs_note, "%s", good_a ? "" : why);
+    if (use) {
+        p->obs = *use;
+        p->have_obs = true;
+        p->obs_src = src;
+        s_seq++;
+    }
+    xSemaphoreGive(s_lock);
+    if (!use) {
+        ESP_LOGW(TAG, "%s: no observation (%s%s%s)", p->cfg.label, why, why2[0] ? ", " : "", why2);
         return;
     }
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    p->obs = o;
-    p->have_obs = true;
-    s_seq++;
-    xSemaphoreGive(s_lock);
-    ESP_LOGI(TAG, "%s: %s, %.0f F", p->cfg.station, o.text, o.has_temp ? o.temp_f : -999.0f);
+    ESP_LOGI(TAG, "%s: %s, %.0f F%s%s", src ? p->cfg.station2 : p->cfg.station, use->text,
+             use->has_temp ? use->temp_f : -999.0f, why[0] ? " after " : "", why);
 }
 
 /* The forecast grid for a place can change when NWS redraws its offices' areas. */
@@ -148,6 +187,29 @@ bool weather_get(int place, wx_obs_t *obs, wx_forecast_t *fc, bool *have_obs, bo
     if (fc && p->have_fc) *fc = p->fc;
     xSemaphoreGive(s_lock);
     return *have_obs || *have_fc;
+}
+
+int weather_obs_source(int place)
+{
+    if (!s_p || place < 0 || place >= SETTINGS_PLACES) return 0;
+    return s_p[place].obs_src;
+}
+
+void weather_obs_info(int place, char *out, size_t len)
+{
+    if (!s_p || place < 0 || place >= SETTINGS_PLACES) {
+        snprintf(out, len, "-");
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    const place_state_t *p = &s_p[place];
+    const char *stn = p->obs_src ? p->cfg.station2 : p->cfg.station;
+    if (!p->have_obs) snprintf(out, len, "%s none", p->cfg.station);
+    else if (!p->obs.has_temp) snprintf(out, len, "%s no temp", stn);
+    else snprintf(out, len, "%s %ldm", stn, (long)((time(NULL) - p->obs.time) / 60));
+    if (p->obs_note[0] && p->obs_src)
+        snprintf(out + strlen(out), len - strlen(out), " (%s)", p->obs_note);
+    xSemaphoreGive(s_lock);
 }
 
 uint32_t weather_seq(void) { return s_seq; }
