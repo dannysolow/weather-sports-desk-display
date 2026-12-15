@@ -139,7 +139,7 @@ static void fetch_fc(place_state_t *p)
     }
     p->fc_fails = 0;
     if (!p->fc_saved || uptime_s() - p->fc_saved > CACHE_EVERY_S) {
-        char key[8];
+        char key[16];
         snprintf(key, sizeof key, "fc%d", (int)(p - s_p));
         cache_save(key, &f, sizeof f);
         p->fc_saved = uptime_s();
@@ -180,7 +180,7 @@ void weather_start(const settings_t *cfg)
     }
     for (int i = 0; i < SETTINGS_PLACES; i++) {
         s_p[i].cfg = cfg->place[i];
-        char key[8];
+        char key[16];
         snprintf(key, sizeof key, "fc%d", i);
         /* Shown until the first fetch; its own age makes it read as old. */
         s_p[i].have_fc = cache_load(key, &s_p[i].fc, sizeof s_p[i].fc);

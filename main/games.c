@@ -112,7 +112,7 @@ static bool fetch(int i)
     s_seq++;
     saved_t sv = { s_t[i].s, s_t[i].updated };
     xSemaphoreGive(s_lock);
-    char key[8];
+    char key[16];
     snprintf(key, sizeof key, "sc%d", i);
     cache_save(key, &sv, sizeof sv);
     ESP_LOGI(TAG, "%s: %d upcoming, record %s", k_teams[i].id, s->n, s->record[0] ? s->record : "-");
@@ -152,7 +152,7 @@ void games_start(void)
     }
     for (int i = 0; i < GAMES_TEAMS; i++) {
         static saved_t sv;
-        char key[8];
+        char key[16];
         snprintf(key, sizeof key, "sc%d", i);
         if (cache_load(key, &sv, sizeof sv)) {
             s_t[i].s = sv.s;
