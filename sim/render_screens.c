@@ -259,7 +259,7 @@ int main(int argc, char **argv)
 
     ui_show_setup("WIFI:T:WPA;S:Display-Setup-4F2A;P:kite-7342;;", "Display-Setup-4F2A", "kite-7342",
                   "http://192.168.4.1");
-    ui_setup_info("v0.1.0 \xC2\xB7 up 2d 03:14 (power on)\n123 KB free, low 98 KB");
+    ui_setup_info("v0.4.1 \xC2\xB7 up 2d 03:14 (power on)\n123 KB free, low 98 KB\nweather 3 min ago, 412 ok, 2 failed\nKBWI 12m\nKTPA 8m (KSRQ no temp)\ngames 36 ok, 0 failed");
     render(disp, dir, "setup");
     ui_setup_status("Checking HomeNetwork\xE2\x80\xA6");
     render(disp, dir, "setup_checking");

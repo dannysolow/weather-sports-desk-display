@@ -41,8 +41,12 @@ counts as a tap) moves to the next screen, which then gets its full time before 
 rotation carries on. The gear opens phone setup.
 
 Weather: the big number is the latest observation from the nearby airport (BWI, SRQ),
-refreshed every 10 minutes; it shows `--` once the observation is over 2 hours old, and
-"Last update" turns amber. The outlook line and the four day tiles come from the NWS
+refreshed every 10 minutes. The display reads the station's last six reports and takes
+each value from the newest report that has it, since the very latest is often a special
+report with empty fields. If the station has no temperature from the last 2 hours, it
+uses a fallback station (Baltimore Inner Harbor, Tampa airport) and says so in the
+subtitle; with neither, it shows `--` and "Last update" turns amber. The setup screen
+(gear) shows which station each place is using and how old its reading is. The outlook line and the four day tiles come from the NWS
 7-day forecast (every 30 minutes). A tile's rain chance is the higher of the day and the
 night after it, in blue from 50%.
 
