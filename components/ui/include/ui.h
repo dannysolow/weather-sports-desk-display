@@ -5,13 +5,13 @@
 #include <stdbool.h>
 #include "lvgl.h"
 #include "wx_view.h"
+#include "sched_view.h"
 
 typedef struct {
     void (*on_open_setup)(void);   /* gear in the bottom strip, "Set up Wi-Fi" on no-Wi-Fi */
     void (*on_cancel_setup)(void); /* Cancel on the setup screen */
     void (*on_hw_test)(void);      /* "Hardware test" on the setup screen */
-    void (*on_tap)(void);          /* a tap anywhere else on the rotating screens */
-    void (*on_swipe)(int step);    /* horizontal swipe on a rotating screen: +1 next, -1 back */
+    void (*on_tap)(void);          /* a tap (or swipe) anywhere else on the rotating screens: next screen */
 } ui_callbacks_t;
 
 void ui_init(const ui_callbacks_t *cb);
@@ -31,6 +31,10 @@ void ui_show_placeholder(const char *title, const char *sub, const char *body, c
 /* Weather for one place (A1, A2). title "Ellicott City, MD", sub "21042 · obs. BWI airport". */
 void ui_show_weather(const wx_view_t *v, const char *title, const char *sub, const char *clock,
                      const char *date, ui_pager_t pg);
+
+/* Team schedule (A3-A5). */
+typedef enum { UI_TEAM_RAVENS, UI_TEAM_ORIOLES, UI_TEAM_STLCITY, UI_TEAM_COUNT } ui_team_t;
+void ui_show_team(const sched_view_t *v, ui_team_t team, const char *clock, const char *date, ui_pager_t pg);
 
 /* place: top-left label. ssid: network it can't reach. last: extra line, may be "". */
 void ui_show_no_wifi(const char *place, const char *time, const char *ssid, const char *last);

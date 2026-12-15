@@ -3,6 +3,8 @@
 #include "settings.h"
 #include "ui.h"
 #include "weather.h"
+#include "games.h"
+#include "sched_view.h"
 #include <time.h>
 
 #define STEP_MS 4000
@@ -28,6 +30,13 @@ static void show_step(int step)
             wx_view_build(ho ? &obs : NULL, hf ? &fc : NULL, time(NULL), &v);
             ui_show_weather(&v, cfg.place[p->place].label, cfg.place[p->place].sub, "6:47 PM",
                             "Tue, Dec 8 \xC2\xB7 Eastern", pg);
+        } else if (p->kind == PAGE_TEAM) {
+            static sched_t s;
+            static sched_view_t v;
+            time_t updated = 0;
+            bool have = games_get(p->place, &s, &updated);
+            sched_view_build(have ? &s : NULL, updated, time(NULL), &v);
+            ui_show_team(&v, (ui_team_t)p->place, "6:47 PM", "Tue, Dec 8 \xC2\xB7 Eastern", pg);
         } else {
             ui_show_placeholder(p->title, p->sub, p->body, "6:47 PM", "Tue, Dec 8 \xC2\xB7 Eastern", pg);
         }

@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "ui_fonts.h"
 #include "wx_icons.h"
+#include "team_logos.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -85,30 +86,31 @@ static void clicked_cancel_setup(lv_event_t *e)
     if (s_cb.on_cancel_setup) s_cb.on_cancel_setup();
 }
 
-/* A swipe also ends in a release, which LVGL may report as a click: ignore clicks
- * right after a swipe so it doesn't also pause the rotation. */
-static uint32_t s_swiped_at;
-#define SWIPE_CLICK_GUARD_MS 400
+/* Any touch on a rotating screen means "next". A swipe can end in both a gesture and
+ * a click: count it once. */
+static uint32_t s_touched_at;
+#define TOUCH_GUARD_MS 400
+
+static void next_screen(void)
+{
+    if (s_touched_at && lv_tick_elaps(s_touched_at) < TOUCH_GUARD_MS) return;
+    s_touched_at = lv_tick_get();
+    if (!s_touched_at) s_touched_at = 1;
+    if (s_cb.on_tap) s_cb.on_tap();
+}
 
 static void clicked_screen(lv_event_t *e)
 {
     (void)e;
-    if (s_swiped_at && lv_tick_elaps(s_swiped_at) < SWIPE_CLICK_GUARD_MS) return;
-    if (s_cb.on_tap) s_cb.on_tap();
+    next_screen();
 }
 
 static void swiped_screen(lv_event_t *e)
 {
     (void)e;
     lv_indev_t *in = lv_indev_active();
-    if (!in) return;
-    lv_dir_t dir = lv_indev_get_gesture_dir(in);
-    if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return;
-    s_swiped_at = lv_tick_get();
-    if (!s_swiped_at) s_swiped_at = 1;
-    lv_indev_wait_release(in);
-    /* Finger moves left: next screen, like turning a page. */
-    if (s_cb.on_swipe) s_cb.on_swipe(dir == LV_DIR_LEFT ? 1 : -1);
+    if (in) lv_indev_wait_release(in);
+    next_screen();
 }
 
 /* ------------------------------------------------------------------ pager */
@@ -465,6 +467,206 @@ void ui_show_weather(const wx_view_t *v, const char *title, const char *sub, con
         }
     }
     if (lv_screen_active() != X.f.scr) lv_screen_load(X.f.scr);
+}
+
+/* -------------------------------------------------------------- team screen */
+/* Mockup A3-A5: team-colour band with logo, name, record and last result; the next
+ * games as rows (first one larger); Opening Day bar or "nothing scheduled" note. */
+
+#define BAND_H 96
+#define NOTE_H 64
+#define ROW1_H 84
+#define ROW_H 62
+
+static const struct {
+    const char *name;
+    uint32_t band, ink, accent;
+    const lv_image_dsc_t *logo;
+} k_teams[UI_TEAM_COUNT] = {
+    [UI_TEAM_RAVENS]  = { "Ravens",            0x241773, 0xFFFFFF, 0xD4B04C, &logo_ravens },
+    [UI_TEAM_ORIOLES] = { "Orioles",           0xDF4601, 0x000000, 0xFB8B4B, &logo_orioles },
+    [UI_TEAM_STLCITY] = { "St. Louis CITY SC", 0xEC1458, 0xFFFFFF, 0xFF6B9A, &logo_stlcity },
+};
+
+typedef struct {
+    lv_obj_t *row, *date, *time, *vs, *opp, *right;
+} game_row_t;
+
+static struct {
+    frame_t f;
+    lv_obj_t *band, *logo, *name, *record, *sub;
+    lv_obj_t *rows, *empty_box, *empty, *empty_note, *loading;
+    lv_obj_t *note, *note_big, *note_mid, *note_small;
+    game_row_t row[SCHED_ROWS];
+} T;
+
+static lv_obj_t *fixed_label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, int w)
+{
+    lv_obj_t *l = label(parent, font, color);
+    lv_obj_set_size(l, w, lv_font_get_line_height(font));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    return l;
+}
+
+static void build_team(void)
+{
+    frame_build(&T.f, "");
+    lv_obj_add_flag(lv_obj_get_parent(T.f.title), LV_OBJ_FLAG_HIDDEN); /* the band replaces the header */
+
+    T.band = box(T.f.scr);
+    lv_obj_set_pos(T.band, 0, 0);
+    lv_obj_set_size(T.band, SCR_W, BAND_H);
+    lv_obj_set_style_bg_opa(T.band, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_hor(T.band, 24, 0);
+    lv_obj_set_style_pad_column(T.band, 16, 0);
+    lv_obj_set_flex_flow(T.band, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(T.band, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t *disc = box(T.band);
+    lv_obj_set_size(disc, 72, 72);
+    lv_obj_set_style_radius(disc, 36, 0);
+    lv_obj_set_style_bg_color(disc, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(disc, LV_OPA_COVER, 0);
+    T.logo = lv_image_create(disc);
+    lv_obj_remove_flag(T.logo, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_center(T.logo);
+
+    T.name = label(T.band, &font_inter_700_36, C_VALUE);
+    lv_obj_set_style_text_letter_space(T.name, -1, 0);
+    lv_obj_set_height(spacer(T.band), 1);
+    lv_obj_t *rc = box(T.band);
+    lv_obj_set_size(rc, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(rc, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(rc, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    lv_obj_set_style_pad_row(rc, 2, 0);
+    T.record = label(rc, &font_inter_600_26, C_VALUE);
+    T.sub = label(rc, &font_inter_400_15, C_VALUE);
+
+    T.rows = box(T.f.scr);
+    lv_obj_set_pos(T.rows, 0, BAND_H);
+    lv_obj_set_size(T.rows, SCR_W, BODY_H - BAND_H);
+    lv_obj_set_flex_flow(T.rows, LV_FLEX_FLOW_COLUMN);
+
+    for (int i = 0; i < SCHED_ROWS; i++) {
+        game_row_t *r = &T.row[i];
+        bool big = i == 0;
+        r->row = box(T.rows);
+        lv_obj_set_size(r->row, SCR_W, big ? ROW1_H : ROW_H);
+        lv_obj_set_style_pad_hor(r->row, 24, 0);
+        lv_obj_set_style_pad_column(r->row, 12, 0);
+        lv_obj_set_style_border_side(r->row, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(r->row, 1, 0);
+        lv_obj_set_style_border_color(r->row, lv_color_hex(C_STRIP), 0);
+        if (big) {
+            lv_obj_set_style_bg_color(r->row, lv_color_hex(C_TILE), 0);
+            lv_obj_set_style_bg_opa(r->row, LV_OPA_COVER, 0);
+        }
+        lv_obj_set_flex_flow(r->row, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(r->row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        r->date = fixed_label(r->row, big ? &font_inter_700_20 : &font_inter_600_18, C_VALUE, 150);
+        r->time = fixed_label(r->row, big ? &font_inter_400_18 : &font_inter_400_17, C_SUB, 100);
+        lv_obj_t *who = box(r->row);
+        lv_obj_set_height(who, LV_SIZE_CONTENT);
+        lv_obj_set_width(who, 1);
+        lv_obj_set_flex_grow(who, 1);
+        lv_obj_set_flex_flow(who, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(who, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+        lv_obj_set_style_pad_column(who, 7, 0);
+        r->vs = label(who, big ? &font_inter_400_18 : &font_inter_400_16, C_LABEL);
+        lv_obj_set_style_pad_bottom(r->vs, big ? 3 : 1, 0);
+        const lv_font_t *of = big ? &font_inter_600_26 : &font_inter_700_20;
+        r->opp = label(who, of, C_VALUE);
+        lv_obj_set_height(r->opp, lv_font_get_line_height(of));
+        lv_obj_set_width(r->opp, 1);
+        lv_obj_set_flex_grow(r->opp, 1);
+        lv_label_set_long_mode(r->opp, LV_LABEL_LONG_DOT);
+        r->right = fixed_label(r->row, &font_inter_400_15, C_LABEL, LV_SIZE_CONTENT);
+        lv_obj_set_style_max_width(r->right, 200, 0);
+    }
+
+    T.empty_box = box(T.rows);
+    lv_obj_set_size(T.empty_box, SCR_W, LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_hor(T.empty_box, 24, 0);
+    lv_obj_set_style_pad_ver(T.empty_box, 28, 0);
+    lv_obj_set_style_pad_row(T.empty_box, 8, 0);
+    lv_obj_set_flex_flow(T.empty_box, LV_FLEX_FLOW_COLUMN);
+    T.empty = label(T.empty_box, &font_inter_400_18, C_SUB);
+    T.empty_note = label(T.empty_box, &font_inter_400_15, C_LABEL);
+    lv_obj_set_width(T.empty_note, SCR_W - 48);
+
+    T.note = box(T.f.scr);
+    lv_obj_set_pos(T.note, 0, BODY_H - NOTE_H);
+    lv_obj_set_size(T.note, SCR_W, NOTE_H);
+    lv_obj_set_style_bg_color(T.note, lv_color_hex(0x1A1410), 0);
+    lv_obj_set_style_bg_opa(T.note, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_side(T.note, LV_BORDER_SIDE_TOP, 0);
+    lv_obj_set_style_border_width(T.note, 1, 0);
+    lv_obj_set_style_border_color(T.note, lv_color_hex(0x3A2A1C), 0);
+    lv_obj_set_style_pad_hor(T.note, 24, 0);
+    lv_obj_set_style_pad_column(T.note, 14, 0);
+    lv_obj_set_flex_flow(T.note, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(T.note, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    T.note_big = label(T.note, &font_inter_700_20, C_VALUE);
+    T.note_mid = label(T.note, &font_inter_400_16, C_SUB);
+    lv_obj_set_height(spacer(T.note), 1);
+    T.note_small = fixed_label(T.note, &font_inter_400_14, C_LABEL, LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(T.note_small, 0);
+    lv_obj_set_style_max_width(T.note_small, 230, 0);
+
+    T.loading = label(T.f.scr, &font_inter_400_18, C_SUB);
+    lv_obj_align(T.loading, LV_ALIGN_CENTER, 0, 20);
+    lv_label_set_text(T.loading, "Getting the schedule\xE2\x80\xA6");
+}
+
+static void show(lv_obj_t *o, bool on)
+{
+    if (on) lv_obj_remove_flag(o, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(o, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ui_show_team(const sched_view_t *v, ui_team_t team, const char *clock, const char *date, ui_pager_t pg)
+{
+    if (!T.f.scr) build_team();
+    if ((int)team < 0 || team >= UI_TEAM_COUNT) team = UI_TEAM_RAVENS;
+    lv_obj_set_style_bg_color(T.band, lv_color_hex(k_teams[team].band), 0);
+    if (lv_image_get_src(T.logo) != k_teams[team].logo) lv_image_set_src(T.logo, k_teams[team].logo);
+    uint32_t ink = k_teams[team].ink, acc = k_teams[team].accent;
+    lv_obj_set_style_text_color(T.name, lv_color_hex(ink), 0);
+    lv_obj_set_style_text_color(T.record, lv_color_hex(ink), 0);
+    lv_obj_set_style_text_color(T.sub, lv_color_hex(ink), 0);
+    set_text(T.name, k_teams[team].name);
+    frame_set(&T.f, NULL, NULL, clock, date, pg);
+
+    show(T.loading, !v->have);
+    show(T.rows, v->have);
+    show(T.note, v->have && v->note);
+    set_text(T.record, v->have ? v->record : "");
+    set_text(T.sub, v->have ? v->sub : "");
+    if (v->have) {
+        for (int i = 0; i < SCHED_ROWS; i++) {
+            game_row_t *r = &T.row[i];
+            show(r->row, i < v->n_rows);
+            if (i >= v->n_rows) continue;
+            const sched_row_t *g = &v->rows[i];
+            set_text(r->date, g->date);
+            set_text(r->time, g->time);
+            set_text(r->vs, g->vs);
+            set_text(r->opp, g->opp);
+            set_text(r->right, g->right);
+            lv_obj_set_style_text_color(r->right, lv_color_hex(g->accent ? acc : C_LABEL), 0);
+            lv_obj_set_style_text_font(r->right, g->accent ? &font_inter_600_18 : &font_inter_400_15, 0);
+            lv_obj_set_height(r->right, lv_font_get_line_height(g->accent ? &font_inter_600_18 : &font_inter_400_15));
+            lv_obj_set_style_text_color(r->time, lv_color_hex(!strcmp(g->time, "Now") ? acc : C_SUB), 0);
+        }
+        show(T.empty_box, v->empty[0] != 0);
+        set_text(T.empty, v->empty);
+        set_text(T.empty_note, v->empty_note);
+        set_text(T.note_big, v->note_big);
+        lv_obj_set_style_text_color(T.note_big, lv_color_hex(acc), 0);
+        set_text(T.note_mid, v->note_mid);
+        set_text(T.note_small, v->note_small);
+    }
+    if (lv_screen_active() != T.f.scr) lv_screen_load(T.f.scr);
 }
 
 /* ------------------------------------------------------------ no Wi-Fi screen */

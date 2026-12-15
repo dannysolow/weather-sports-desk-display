@@ -31,13 +31,17 @@ only when there's nothing saved).
   observations KSRQ. Forecast JSON is about 13 KB. Look up the grid once and cache it in
   NVS; the forecast every 30 min, observations every 10 min.
 - **ESPN** (unofficial, may change without notice). `site.api.espn.com/apis/site/v2/sports/...`
-  - Ravens: `football/nfl/teams/bal` (21 KB: record + next game). The full
-    `teams/bal/schedule` is 328 KB, too big to parse comfortably; use it only if the
-    next few games are needed beyond `nextEvent`, with a streaming parser.
-  - St. Louis CITY SC: `soccer/usa.1/teams/21812`. The team schedule feed leaves out
-    playoff games; `nextEvent` and `/scoreboard?dates=YYYYMMDD` include them.
+  - Team schedule: `{sport}/teams/{id}/schedule`. Ravens `football/nfl/teams/bal` (about
+    380 KB, oldest first), St. Louis CITY SC `soccer/usa.1/teams/21812` (about 650 KB,
+    newest first). Downloaded whole into a 1 MB PSRAM buffer; `components/sched` walks the
+    top-level `events` array and parses one event at a time, keeping only the last
+    final and the next 8 games. `?season=2027` returns no events yet (checked Dec 15).
+  - Team: `{sport}/teams/{id}` (about 21 KB). The schedule feed leaves out playoff games;
+    this one's `nextEvent` has them, so both are fetched and merged.
 - **MLB StatsAPI** (`statsapi.mlb.com/api/v1/schedule?sportId=1&teamId=110&startDate=...&endDate=...&fields=...`,
-  about 4 KB). 2027: spring training from Feb 19 (Sarasota), Opening Day Mar 25 at TB.
+  a few KB with the `fields=` filter). The display asks for 14 days back to 150 days
+  ahead, game types S,E,R,F,D,L,W. 2027: spring training from Feb 19 (Sarasota),
+  Opening Day Mar 25 at TB. `startTimeTBD: true` games carry a placeholder time.
 - **NOAA tides** (`api.tidesandcurrents.noaa.gov/api/prod/datagetter`, `product=predictions`,
   `interval=hilo`, `datum=MLLW`, `time_zone=lst_ldt`). Station 8726278 Redfish Point,
   Manatee River (5.5 mi from Parrish): highs and lows only, sometimes one of each per day,
@@ -54,8 +58,8 @@ against saved responses in `sim/fixtures/`, and live checks happen on the device
 | | What | Done when | Target |
 |---|---|---|---|
 | M0 | Skeleton (done, v0.1.0) | CI green; flashed board rotates 7 placeholder screens; phone setup works; an update installs | Dec 15-16 |
-| M1 | Weather A1 + A2, swipe between screens | Both screens show live NWS data on the board; rollback proof switches to "drew live weather" | Dec 17 |
-| M2 | Teams A3-A5 | Next games for all three teams, offseason state for the Orioles, logos | Dec 18-19 |
+| M1 | Weather A1 + A2, swipe between screens (done, v0.2.0) | Both screens show live NWS data on the board; rollback proof switches to "drew live weather" | Dec 17 |
+| M2 | Teams A3-A5 (in review, v0.3.0) | Next games for all three teams, offseason state for the Orioles, logos | Dec 18-19 |
 | M3 | Tides A6 + garden A7 | Tide curve or hi/lo list, moon, sun; daily quote; frost tile | Dec 19-20 |
 | M4 | Polish + soak | Feed-down and no-Wi-Fi states, 48 h soak with no resets | Dec 20-22 |
 | | Frame | In the shadow box, powered over USB-C | Dec 23 |
@@ -70,9 +74,12 @@ the way Dad's display will be.
 
 ## Risks
 
-- **ESPN's API is unofficial.** Mitigation: keep the last good schedule in NVS and show
-  it with its age; parsers tolerate missing fields.
-- **Response sizes.** NFL full schedule is 328 KB. Stay on the small endpoints; the HTTP
-  buffer lives in PSRAM and can grow if needed.
+- **ESPN's API is unofficial.** Mitigation: the last good schedule stays on screen (in
+  RAM, refetched after a restart) with its age once it is a day old; parsers tolerate
+  missing fields.
+- **Response sizes.** The MLS team schedule is about 650 KB and grows through a season.
+  The buffer is 1 MB of PSRAM; a response that doesn't fit counts as a failed fetch.
+- **Season rollover.** When ESPN switches the default season for MLS (Feb) and NFL
+  (after the draft) is unverified; until it does, the screen shows "No more games".
 - **Ten days.** M1 and M2 are the gift; M3 can ship after Christmas through an update if
   it runs late, since updates install themselves.

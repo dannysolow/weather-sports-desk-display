@@ -10,6 +10,8 @@
 #include "fmt.h"
 #include "wx.h"
 #include "wx_view.h"
+#include "sched.h"
+#include "sched_view.h"
 #include "pages.h"
 #include "ui.h"
 
@@ -55,7 +57,7 @@ static void save_png(const char *dir, const char *name)
 
 static char *load(const char *name)
 {
-    static char bufs[2][65536];
+    static char bufs[2][262144];
     static int next;
     char *b = bufs[next++ % 2];
     char path[512];
@@ -130,7 +132,7 @@ int main(int argc, char **argv)
         wx_parse_forecast(load(places[0].fc), &fc);
         wx_view_build(&obs, &fc, now + 9 * 3600, &v);
         ui_show_weather(&v, places[0].title, places[0].sub, "7:45 AM", "Wed, Dec 9 \xC2\xB7 Eastern",
-                        (ui_pager_t){ .page = 0, .pages = k_n_pages, .paused = true });
+                        (ui_pager_t){ .page = 0, .pages = k_n_pages });
         render(disp, dir, "weather_stale");
         /* Before the first fetch. */
         wx_view_build(NULL, NULL, now, &v);
@@ -139,7 +141,56 @@ int main(int argc, char **argv)
         render(disp, dir, "weather_loading");
     }
 
-    /* The other rotating screens (placeholders until their milestones), plus a paused one. */
+    /* Team screens from the schedule fixtures, Tue Dec 15 11:00 AM EST. */
+    {
+        const time_t now = wx_parse_time("2026-12-15T16:00:00Z");
+        char date[48], d[24];
+        fmt_date(now, d, sizeof d);
+        snprintf(date, sizeof date, "%s \xC2\xB7 Eastern", d);
+        static sched_t s;
+        static sched_view_t v;
+        int page_of[UI_TEAM_COUNT] = { 0 };
+        for (int i = 0; i < k_n_pages; i++)
+            if (k_pages[i].kind == PAGE_TEAM) page_of[k_pages[i].place] = i;
+        const char *j;
+
+        sched_clear(&s);
+        j = load("espn_nfl_bal_schedule.json");
+        sched_parse_espn_schedule(j, strlen(j), true, &s);
+        sched_view_build(&s, now, now, &v);
+        ui_show_team(&v, UI_TEAM_RAVENS, "11:00 AM", date, (ui_pager_t){ .page = page_of[0], .pages = k_n_pages });
+        render(disp, dir, "team_ravens");
+
+        sched_clear(&s);
+        j = load("mlb_bal_spring.json");
+        sched_parse_mlb(j, strlen(j), 110, &s);
+        sched_view_build(&s, now, now, &v);
+        ui_show_team(&v, UI_TEAM_ORIOLES, "11:00 AM", date, (ui_pager_t){ .page = page_of[1], .pages = k_n_pages });
+        render(disp, dir, "team_orioles_offseason");
+
+        sched_clear(&s);
+        j = load("espn_mls_stl_schedule.json");
+        sched_parse_espn_schedule(j, strlen(j), false, &s);
+        sched_view_build(&s, now, now, &v);
+        ui_show_team(&v, UI_TEAM_STLCITY, "11:00 AM", date, (ui_pager_t){ .page = page_of[2], .pages = k_n_pages });
+        render(disp, dir, "team_stlcity_season_over");
+
+        /* Orioles in June: record, last result, a game day. */
+        sched_clear(&s);
+        j = load("mlb_bal_season.json");
+        sched_parse_mlb(j, strlen(j), 110, &s);
+        const time_t june = wx_parse_time("2027-06-03T15:00:00Z");
+        sched_view_build(&s, june, june, &v);
+        ui_show_team(&v, UI_TEAM_ORIOLES, "11:00 AM", "Thu, Jun 3 \xC2\xB7 Eastern",
+                     (ui_pager_t){ .page = page_of[1], .pages = k_n_pages });
+        render(disp, dir, "team_orioles_season");
+
+        sched_view_build(NULL, 0, now, &v);
+        ui_show_team(&v, UI_TEAM_RAVENS, "11:00 AM", date, (ui_pager_t){ .page = page_of[0], .pages = k_n_pages });
+        render(disp, dir, "team_loading");
+    }
+
+    /* The other rotating screens (placeholders until their milestones). */
     {
         const time_t now = 1796773620; /* Tue Dec 8, 6:47 PM EST */
         char clock[16], date[48], d[24];
@@ -150,7 +201,7 @@ int main(int argc, char **argv)
             const page_def_t *p = &k_pages[i];
             if (p->kind != PAGE_PLACEHOLDER) continue;
             ui_show_placeholder(p->title, p->sub, p->body, clock, date,
-                                (ui_pager_t){ .page = i, .pages = k_n_pages, .paused = i == 3 });
+                                (ui_pager_t){ .page = i, .pages = k_n_pages });
             char name[32];
             snprintf(name, sizeof name, "page%d", i + 1);
             render(disp, dir, name);

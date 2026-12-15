@@ -3,11 +3,11 @@
  * placeholder until its milestone builds the real screen; see docs/PLAN.md.
  * Weather pages take their title and subtitle from the place in settings. */
 
-typedef enum { PAGE_PLACEHOLDER, PAGE_WEATHER } page_kind_t;
+typedef enum { PAGE_PLACEHOLDER, PAGE_WEATHER, PAGE_TEAM } page_kind_t;
 
 typedef struct {
     page_kind_t kind;
-    int place;          /* PAGE_WEATHER: index into settings place[] */
+    int place;          /* PAGE_WEATHER: index into settings place[]; PAGE_TEAM: ui_team_t */
     const char *title;  /* header, e.g. "Ellicott City" */
     const char *sub;    /* next to the title, e.g. "Weather" */
     const char *body;   /* placeholder note */

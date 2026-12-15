@@ -1,0 +1,20 @@
+{"timestamp":"2026-12-15T16:20:56Z","status":"success","season":{"year":2026,"type":13831,"name":"Western Conference Playoffs - Final","displayName":"2026 MLS"},
+"team":{"id":"21812","abbreviation":"STL","location":"St. Louis CITY SC","name":"St. Louis CITY SC","displayName":"St. Louis CITY SC","color":"ec1458","logo":"https://a.espncdn.com/i/teamlogos/soccer/500/21812.png","seasonSummary":"2026","groups":{"id":"19"}},
+"events":[
+{"id":"761501","date":"2026-12-13T02:00Z","name":"St. Louis CITY SC at Vancouver Whitecaps","seasonType":{"id":"13831","type":13831,"name":"Western Conference Playoffs - Final","abbreviation":"Final"},"timeValid":true,
+ "competitions":[{"id":"761501","date":"2026-12-13T02:00Z","venue":{"fullName":"BC Place","address":{"city":"Vancouver"}},
+  "competitors":[{"id":"9727","homeAway":"home","winner":true,"team":{"id":"9727","displayName":"Vancouver Whitecaps","shortDisplayName":"Vancouver"},"score":{"value":2.0,"displayValue":"2"},"record":[]},
+  {"id":"21812","homeAway":"away","winner":false,"team":{"id":"21812","displayName":"St. Louis CITY SC","shortDisplayName":"St. Louis"},"score":{"value":0.0,"displayValue":"0"},"record":[]}],
+  "broadcasts":[{"media":{"shortName":"Apple TV"}}],
+  "status":{"type":{"name":"STATUS_FULL_TIME","state":"post","completed":true,"detail":"FT"}}}]},
+{"id":"761470","date":"2026-12-06T00:30Z","name":"St. Louis CITY SC at FC Dallas","seasonType":{"id":"13830","type":13830,"name":"Western Conference Playoffs - Semifinals"},"timeValid":true,
+ "competitions":[{"id":"761470","date":"2026-12-06T00:30Z","venue":{"fullName":"Toyota Stadium"},
+  "competitors":[{"id":"6","homeAway":"home","winner":false,"team":{"id":"6","displayName":"FC Dallas","shortDisplayName":"Dallas"},"score":{"value":0.0,"displayValue":"0"}},
+  {"id":"21812","homeAway":"away","winner":true,"team":{"id":"21812","displayName":"St. Louis CITY SC"},"score":{"value":2.0,"displayValue":"2"}}],
+  "status":{"type":{"name":"STATUS_FULL_TIME","state":"post","completed":true}}}]},
+{"id":"761444","date":"2026-12-03T01:00Z","name":"LAFC at St. Louis CITY SC","seasonType":{"id":"13829","type":13829,"name":"Western Conference Playoffs - Round One"},"timeValid":true,
+ "competitions":[{"id":"761444","date":"2026-12-03T01:00Z","venue":{"fullName":"Energizer Park"},
+  "competitors":[{"id":"21812","homeAway":"home","winner":true,"team":{"id":"21812","displayName":"St. Louis CITY SC"},"score":{"value":1.0,"displayValue":"1"}},
+  {"id":"18966","homeAway":"away","winner":false,"team":{"id":"18966","displayName":"LAFC","shortDisplayName":"LAFC"},"score":{"value":0.0,"displayValue":"0"}}],
+  "status":{"type":{"name":"STATUS_FULL_TIME","state":"post","completed":true}}}]}
+]}
