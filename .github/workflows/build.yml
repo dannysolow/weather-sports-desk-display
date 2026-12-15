@@ -30,15 +30,21 @@ jobs:
     runs-on: ubuntu-latest
     container: espressif/idf:v5.5.6
     steps:
+      # Full history of this repo (for the release tag check), but only the pinned
+      # commit of each submodule: LVGL's full history filled the runner's disk.
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 0
+
+      - name: Submodules
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          git submodule update --init --recursive --depth 1
 
       - name: Build
         shell: bash
         run: |
-          git config --global --add safe.directory '*'
           . "$IDF_PATH/export.sh"
           idf.py build
           cd build
