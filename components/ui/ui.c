@@ -86,30 +86,31 @@ static void clicked_cancel_setup(lv_event_t *e)
     if (s_cb.on_cancel_setup) s_cb.on_cancel_setup();
 }
 
-/* A swipe also ends in a release, which LVGL may report as a click: ignore clicks
- * right after a swipe so it doesn't also pause the rotation. */
-static uint32_t s_swiped_at;
-#define SWIPE_CLICK_GUARD_MS 400
+/* Any touch on a rotating screen means "next". A swipe can end in both a gesture and
+ * a click: count it once. */
+static uint32_t s_touched_at;
+#define TOUCH_GUARD_MS 400
+
+static void next_screen(void)
+{
+    if (s_touched_at && lv_tick_elaps(s_touched_at) < TOUCH_GUARD_MS) return;
+    s_touched_at = lv_tick_get();
+    if (!s_touched_at) s_touched_at = 1;
+    if (s_cb.on_tap) s_cb.on_tap();
+}
 
 static void clicked_screen(lv_event_t *e)
 {
     (void)e;
-    if (s_swiped_at && lv_tick_elaps(s_swiped_at) < SWIPE_CLICK_GUARD_MS) return;
-    if (s_cb.on_tap) s_cb.on_tap();
+    next_screen();
 }
 
 static void swiped_screen(lv_event_t *e)
 {
     (void)e;
     lv_indev_t *in = lv_indev_active();
-    if (!in) return;
-    lv_dir_t dir = lv_indev_get_gesture_dir(in);
-    if (dir != LV_DIR_LEFT && dir != LV_DIR_RIGHT) return;
-    s_swiped_at = lv_tick_get();
-    if (!s_swiped_at) s_swiped_at = 1;
-    lv_indev_wait_release(in);
-    /* Finger moves left: next screen, like turning a page. */
-    if (s_cb.on_swipe) s_cb.on_swipe(dir == LV_DIR_LEFT ? 1 : -1);
+    if (in) lv_indev_wait_release(in);
+    next_screen();
 }
 
 /* ------------------------------------------------------------------ pager */

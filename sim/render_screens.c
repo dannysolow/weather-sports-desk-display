@@ -132,7 +132,7 @@ int main(int argc, char **argv)
         wx_parse_forecast(load(places[0].fc), &fc);
         wx_view_build(&obs, &fc, now + 9 * 3600, &v);
         ui_show_weather(&v, places[0].title, places[0].sub, "7:45 AM", "Wed, Dec 9 \xC2\xB7 Eastern",
-                        (ui_pager_t){ .page = 0, .pages = k_n_pages, .paused = true });
+                        (ui_pager_t){ .page = 0, .pages = k_n_pages });
         render(disp, dir, "weather_stale");
         /* Before the first fetch. */
         wx_view_build(NULL, NULL, now, &v);
@@ -190,7 +190,7 @@ int main(int argc, char **argv)
         render(disp, dir, "team_loading");
     }
 
-    /* The other rotating screens (placeholders until their milestones), plus a paused one. */
+    /* The other rotating screens (placeholders until their milestones). */
     {
         const time_t now = 1796773620; /* Tue Dec 8, 6:47 PM EST */
         char clock[16], date[48], d[24];
@@ -201,7 +201,7 @@ int main(int argc, char **argv)
             const page_def_t *p = &k_pages[i];
             if (p->kind != PAGE_PLACEHOLDER) continue;
             ui_show_placeholder(p->title, p->sub, p->body, clock, date,
-                                (ui_pager_t){ .page = i, .pages = k_n_pages, .paused = i == 3 });
+                                (ui_pager_t){ .page = i, .pages = k_n_pages });
             char name[32];
             snprintf(name, sizeof name, "page%d", i + 1);
             render(disp, dir, name);

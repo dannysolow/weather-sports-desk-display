@@ -11,8 +11,7 @@ typedef struct {
     void (*on_open_setup)(void);   /* gear in the bottom strip, "Set up Wi-Fi" on no-Wi-Fi */
     void (*on_cancel_setup)(void); /* Cancel on the setup screen */
     void (*on_hw_test)(void);      /* "Hardware test" on the setup screen */
-    void (*on_tap)(void);          /* a tap anywhere else on the rotating screens */
-    void (*on_swipe)(int step);    /* horizontal swipe on a rotating screen: +1 next, -1 back */
+    void (*on_tap)(void);          /* a tap (or swipe) anywhere else on the rotating screens: next screen */
 } ui_callbacks_t;
 
 void ui_init(const ui_callbacks_t *cb);

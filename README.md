@@ -36,10 +36,9 @@ Screens without their milestone yet (tides, garden) are placeholders.
 | ![St. Louis CITY SC, season over](docs/screens/team_stlcity_season_over.png) | ![Orioles in season](docs/screens/team_orioles_season.png) |
 | ![Stale weather](docs/screens/weather_stale.png) | ![Setup](docs/screens/setup.png) |
 
-Rotation: Ellicott City 20 s, Parrish 15 s, the rest 12 s each. Swipe left for the next
-screen, right for the previous one; the screen you land on gets its full time. A tap
-holds the current screen for 2 minutes (pause mark next to the dots); another tap
-resumes. The gear opens phone setup.
+Rotation: Ellicott City 20 s, Parrish 15 s, the rest 12 s each. A tap anywhere (a swipe
+counts as a tap) moves to the next screen, which then gets its full time before the
+rotation carries on. The gear opens phone setup.
 
 Weather: the big number is the latest observation from the nearby airport (BWI, SRQ),
 refreshed every 10 minutes; it shows `--` once the observation is over 2 hours old, and

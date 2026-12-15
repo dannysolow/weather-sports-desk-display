@@ -37,21 +37,19 @@ static const char *TAG = "app";
 #define OTA_HOUR          3         /* daily check, local time, random minute */
 #define PROVE_ONLINE_S    (10 * 60) /* an update that can't show live weather in this long rolls back */
 #define PROVE_GIVE_UP_S   (30 * 60) /* ...unless the network was down: then keep it */
-#define PAUSE_S           120       /* a tap holds the current screen this long */
 
 static settings_t s_cfg;
 static volatile bool s_dirty = true;
 static volatile bool s_in_hw_test;
 static volatile bool s_in_setup;
-static volatile bool s_req_setup, s_req_cancel, s_req_hw_test, s_req_tap;
-static volatile int s_req_swipe;
+static volatile bool s_req_setup, s_req_cancel, s_req_hw_test;
+static volatile int s_req_next;
 static TaskHandle_t s_app_task;
 
 /* Rotating screens: see pages.c. Data fetching per screen arrives with each milestone. */
 static int s_page;
 static bool s_ready;            /* online with the clock set: rotation runs */
 static time_t s_page_since;
-static time_t s_paused_until;
 static bool s_marked_valid;
 static bool s_pending;          /* first boot after an update, not yet proven */
 static uint32_t s_online_s;     /* seconds online this boot, for the rollback rule */
@@ -86,7 +84,7 @@ static void render(time_t now)
         fmt_date(now, d, sizeof d);
         snprintf(date, sizeof date, "%s \xC2\xB7 %s", d, s_cfg.tz_label);
         const page_def_t *p = &k_pages[s_page];
-        ui_pager_t pg = { .page = s_page, .pages = k_n_pages, .paused = now < s_paused_until };
+        ui_pager_t pg = { .page = s_page, .pages = k_n_pages, .paused = false };
         if (p->kind == PAGE_WEATHER) {
             const place_t *pl = &s_cfg.place[p->place];
             bool ho, hf;
@@ -134,7 +132,7 @@ static void exit_hw_test(void)
 static void open_setup(void) { s_req_setup = true; }
 static void cancel_setup(void) { s_req_cancel = true; }
 static void open_hw_test(void) { s_req_hw_test = true; }
-/* Wake the app task so taps and swipes take effect at once, not on the next tick. */
+/* Wake the app task so a tap takes effect at once, not on the next tick. */
 static void wake(void)
 {
     if (s_app_task) xTaskNotifyGive(s_app_task);
@@ -142,19 +140,13 @@ static void wake(void)
 
 static void tapped(void)
 {
-    s_req_tap = true;
+    s_req_next++;
     wake();
 }
 
-static void swiped(int step)
-{
-    s_req_swipe += step;
-    wake();
-}
-
-/* Moves to the next screen when its time is up; a tap pauses (or resumes); a swipe
- * moves one screen either way and restarts that screen's time (a pause stays on). Only
- * while online: other states stay on their own screen. */
+/* Moves to the next screen when its time is up, or at once on a tap; either way the
+ * new screen gets its full time. Only while online: other states stay on their own
+ * screen. */
 static void rotate(time_t now)
 {
     bool ready = net_connected() && net_time_synced() && !s_in_setup && !s_in_hw_test;
@@ -163,27 +155,14 @@ static void rotate(time_t now)
         s_page_since = now;
         s_dirty = true;
     }
-    if (s_req_tap) {
-        s_req_tap = false;
-        s_paused_until = now < s_paused_until ? 0 : now + PAUSE_S;
-        s_page_since = now;
-        s_dirty = true;
-    }
-    int swipe = s_req_swipe;
-    s_req_swipe = 0;
+    int taps = s_req_next;
+    s_req_next = 0;
     if (!s_ready) return;
-    if (swipe) {
-        s_page = ((s_page + swipe) % k_n_pages + k_n_pages) % k_n_pages;
+    if (taps) {
+        s_page = (s_page + taps) % k_n_pages;
         s_page_since = now;
-        if (s_paused_until) s_paused_until = now + PAUSE_S;
         s_dirty = true;
         return;
-    }
-    if (now < s_paused_until) return;
-    if (s_paused_until) { /* pause just ended */
-        s_paused_until = 0;
-        s_page_since = now;
-        s_dirty = true;
     }
     if (now - s_page_since < k_pages[s_page].show_s) return;
     s_page = (s_page + 1) % k_n_pages;
@@ -411,7 +390,7 @@ static void app_task(void *arg)
         check_valid();
         maybe_update(&tm, online && synced);
 
-        /* Sleep until the next second, or until a tap or swipe wakes us. */
+        /* Sleep until the next second, or until a tap wakes us. */
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_in_setup ? 250 : 1000));
     }
 }
@@ -428,7 +407,7 @@ void app_start(void)
 
     s_http = heap_caps_malloc(HTTP_BUF, MALLOC_CAP_SPIRAM);
     ui_callbacks_t cb = { .on_open_setup = open_setup, .on_cancel_setup = cancel_setup,
-                          .on_hw_test = open_hw_test, .on_tap = tapped, .on_swipe = swiped };
+                          .on_hw_test = open_hw_test, .on_tap = tapped };
     ui_init(&cb);
 
     /* Rollback test: a release whose version contains "-broken" crashes on purpose, so the
