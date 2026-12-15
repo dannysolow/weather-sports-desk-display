@@ -28,27 +28,35 @@ jobs:
 
   firmware:
     runs-on: ubuntu-latest
-    container: espressif/idf:v5.5.6
     steps:
+      # The ESP-IDF image is several GB. On the standard runner it filled the disk when
+      # used as the job container, so free space first and run it with docker by hand.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force >/dev/null
+          df -h /
+
       # Full history of this repo (for the release tag check), but only the pinned
-      # commit of each submodule: LVGL's full history filled the runner's disk.
+      # commit of each submodule: LVGL's full history is large.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Submodules
-        shell: bash
-        run: |
-          git config --global --add safe.directory '*'
-          git submodule update --init --recursive --depth 1
+        run: git submodule update --init --recursive --depth 1
 
       - name: Build
-        shell: bash
         run: |
-          . "$IDF_PATH/export.sh"
-          idf.py build
-          cd build
-          python -m esptool --chip esp32s3 merge_bin -o weather-sports-desk-display-full.bin @flash_args
+          docker run --rm -v "$PWD":/project -w /project espressif/idf:v5.5.6 bash -c '
+            set -e
+            git config --global --add safe.directory "*"
+            . "$IDF_PATH/export.sh"
+            idf.py build
+            cd build
+            python -m esptool --chip esp32s3 merge_bin -o weather-sports-desk-display-full.bin @flash_args
+          '
+          sudo chown -R "$(id -u):$(id -g)" build
 
       - uses: actions/upload-artifact@v4
         with:
