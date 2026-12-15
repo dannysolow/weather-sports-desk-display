@@ -5,6 +5,8 @@
 #include "weather.h"
 #include "games.h"
 #include "sched_view.h"
+#include "tides.h"
+#include "garden.h"
 #include <time.h>
 
 #define STEP_MS 4000
@@ -37,6 +39,18 @@ static void show_step(int step)
             bool have = games_get(p->place, &s, &updated);
             sched_view_build(have ? &s : NULL, updated, time(NULL), &v);
             ui_show_team(&v, (ui_team_t)p->place, "6:47 PM", "Tue, Dec 8 \xC2\xB7 Eastern", pg);
+        } else if (p->kind == PAGE_TIDES) {
+            static tide_t td;
+            static tide_view_t v;
+            bool have = tides_get(&td);
+            tide_view_build(have ? &td : NULL, 27.5873, -82.4243, time(NULL), &v);
+            ui_show_tides(&v, p->title, p->sub, "6:47 PM", "Tue, Dec 8 \xC2\xB7 Eastern", pg);
+        } else if (p->kind == PAGE_GARDEN) {
+            garden_frost_t fr[2];
+            garden_frost(NULL, "Ellicott City", time(NULL), &fr[0]);
+            garden_frost(NULL, "Parrish", time(NULL), &fr[1]);
+            ui_show_garden(garden_quote_for(time(NULL)), fr, 2, "Thought for Tuesday, December 8", "6:47 PM",
+                           "Tue, Dec 8 \xC2\xB7 Eastern", pg);
         } else {
             ui_show_placeholder(p->title, p->sub, p->body, "6:47 PM", "Tue, Dec 8 \xC2\xB7 Eastern", pg);
         }

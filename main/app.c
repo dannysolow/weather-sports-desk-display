@@ -6,6 +6,8 @@
 #include "settings.h"
 #include "weather.h"
 #include "games.h"
+#include "tides.h"
+#include "garden.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +66,9 @@ static wx_view_t s_view;
 static uint32_t s_games_seq;
 static sched_t s_sched;
 static sched_view_t s_sview;
+static uint32_t s_tides_seq;
+static tide_t s_tide;
+static tide_view_t s_tview;
 
 /* ----------------------------------------------------------------- render */
 
@@ -96,6 +101,28 @@ static void render(time_t now)
             bool have = games_get(p->place, &s_sched, &updated);
             sched_view_build(have ? &s_sched : NULL, updated, now, &s_sview);
             ui_show_team(&s_sview, (ui_team_t)p->place, clock, date, pg);
+        } else if (p->kind == PAGE_TIDES) {
+            const place_t *pl = &s_cfg.place[p->place];
+            bool have = tides_get(&s_tide);
+            tide_view_build(have ? &s_tide : NULL, pl->lat, pl->lon, now, &s_tview);
+            ui_show_tides(&s_tview, p->title, p->sub, clock, date, pg);
+        } else if (p->kind == PAGE_GARDEN) {
+            garden_frost_t fr[SETTINGS_PLACES];
+            for (int i = 0; i < SETTINGS_PLACES; i++) {
+                char name[48];
+                snprintf(name, sizeof name, "%s", s_cfg.place[i].label);
+                char *comma = strchr(name, ',');
+                if (comma) *comma = 0; /* "Ellicott City, MD" -> "Ellicott City" */
+                bool ho, hf;
+                weather_get(i, NULL, &s_fc, &ho, &hf);
+                garden_frost(hf ? &s_fc : NULL, name, now, &fr[i]);
+            }
+            char sub[64];
+            struct tm tm;
+            localtime_r(&now, &tm);
+            strftime(sub, sizeof sub, "Thought for %A, %B ", &tm);
+            snprintf(sub + strlen(sub), sizeof sub - strlen(sub), "%d", tm.tm_mday);
+            ui_show_garden(garden_quote_for(now), fr, SETTINGS_PLACES, sub, clock, date, pg);
         } else {
             ui_show_placeholder(p->title, p->sub, p->body, clock, date, pg);
         }
@@ -353,6 +380,7 @@ static void app_task(void *arg)
         handle_setup();
         weather_set_paused(s_in_setup);
         games_set_paused(s_in_setup);
+        tides_set_paused(s_in_setup);
         uint32_t seq = weather_seq();
         if (seq != s_wx_seq) {
             s_wx_seq = seq;
@@ -361,6 +389,11 @@ static void app_task(void *arg)
         seq = games_seq();
         if (seq != s_games_seq) {
             s_games_seq = seq;
+            s_dirty = true;
+        }
+        seq = tides_seq();
+        if (seq != s_tides_seq) {
+            s_tides_seq = seq;
             s_dirty = true;
         }
         time_t now = time(NULL);
@@ -428,5 +461,6 @@ void app_start(void)
     /* Core 0, with Wi-Fi; the panel and LVGL are on core 1. */
     weather_start(&s_cfg);
     games_start();
+    tides_start();
     xTaskCreatePinnedToCore(app_task, "app", 8192, NULL, 4, &s_app_task, 0);
 }

@@ -22,3 +22,9 @@ browser (this container can't reach ESPN or MLB):
   spring games and Opening Day as published; gamePks made up.
 - `mlb_bal_season.json`: made-up in-season games (final with record, a postponement,
   one upcoming) in the same shape.
+
+## Tides (M3)
+
+`noaa_tides_8726278.json` is a real, unedited response saved Dec 15 2026:
+`api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&datum=MLLW&time_zone=gmt&units=english&format=json&interval=hilo&station=8726278&begin_date=20261214&range=96`
+(Redfish Point, Manatee River). Times are UTC.
