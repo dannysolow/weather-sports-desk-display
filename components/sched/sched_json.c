@@ -99,7 +99,11 @@ static void short_round(const char *in, char *out, size_t len)
         memcpy(p, "Conf.", 5);
         memmove(p + 5, p + 10, strlen(p + 10) + 1);
     }
-    snprintf(out, len, "%s", tmp);
+    if (!len) return;
+    size_t n = strlen(tmp);
+    if (n >= len) n = len - 1; /* cut, like snprintf, without a truncation warning */
+    memcpy(out, tmp, n);
+    out[n] = 0;
 }
 
 /* --------------------------------------------------------------- ESPN event */
