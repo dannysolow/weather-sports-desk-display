@@ -11,13 +11,20 @@ static const char *TAG = "settings";
 static void defaults(settings_t *s)
 {
     memset(s, 0, sizeof *s);
-    /* Coordinates verified against api.weather.gov/points (Dec 9). */
-    strcpy(s->place[0].label, "Ellicott City");
+    /* Grids and stations from api.weather.gov/points (checked Dec 9). v0.1.0 saved the
+     * old short labels under p%d_label; those keys are no longer read. */
+    strcpy(s->place[0].label, "Ellicott City, MD");
+    strcpy(s->place[0].sub, "21042 \xC2\xB7 obs. BWI airport");
     s->place[0].lat = 39.2673;
     s->place[0].lon = -76.7983;
-    strcpy(s->place[1].label, "Parrish");
+    strcpy(s->place[0].grid, "LWX/103,89");
+    strcpy(s->place[0].station, "KBWI");
+    strcpy(s->place[1].label, "Parrish, FL");
+    strcpy(s->place[1].sub, "obs. Sarasota-Bradenton airport");
     s->place[1].lat = 27.5873;
     s->place[1].lon = -82.4243;
+    strcpy(s->place[1].grid, "TBW/74,82");
+    strcpy(s->place[1].station, "KSRQ");
     strcpy(s->tz, "EST5EDT,M3.2.0,M11.1.0");
     strcpy(s->tz_label, "Eastern");
 }
@@ -46,8 +53,14 @@ void settings_load(settings_t *s)
     get(h, "pass", s->wifi_pass, sizeof s->wifi_pass);
     for (int i = 0; i < SETTINGS_PLACES; i++) {
         char key[12];
-        snprintf(key, sizeof key, "p%d_label", i);
+        snprintf(key, sizeof key, "p%d_title", i);
         get(h, key, s->place[i].label, sizeof s->place[i].label);
+        snprintf(key, sizeof key, "p%d_sub", i);
+        get(h, key, s->place[i].sub, sizeof s->place[i].sub);
+        snprintf(key, sizeof key, "p%d_grid", i);
+        get(h, key, s->place[i].grid, sizeof s->place[i].grid);
+        snprintf(key, sizeof key, "p%d_stn", i);
+        get(h, key, s->place[i].station, sizeof s->place[i].station);
         snprintf(key, sizeof key, "p%d_lat", i);
         get_num(h, key, &s->place[i].lat);
         snprintf(key, sizeof key, "p%d_lon", i);
@@ -74,8 +87,14 @@ bool settings_save(const settings_t *s)
     put(h, "pass", s->wifi_pass);
     for (int i = 0; i < SETTINGS_PLACES; i++) {
         char key[12], num[24];
-        snprintf(key, sizeof key, "p%d_label", i);
+        snprintf(key, sizeof key, "p%d_title", i);
         put(h, key, s->place[i].label);
+        snprintf(key, sizeof key, "p%d_sub", i);
+        put(h, key, s->place[i].sub);
+        snprintf(key, sizeof key, "p%d_grid", i);
+        put(h, key, s->place[i].grid);
+        snprintf(key, sizeof key, "p%d_stn", i);
+        put(h, key, s->place[i].station);
         snprintf(key, sizeof key, "p%d_lat", i);
         snprintf(num, sizeof num, "%.4f", s->place[i].lat);
         put(h, key, num);

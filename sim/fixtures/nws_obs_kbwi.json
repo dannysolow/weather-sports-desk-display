@@ -1,0 +1,108 @@
+{
+ "@context": [
+  "https://geojson.org/geojson-ld/geojson-context.jsonld"
+ ],
+ "id": "x",
+ "type": "Feature",
+ "geometry": {
+  "type": "Point",
+  "coordinates": [
+   -76.68,
+   39.17
+  ]
+ },
+ "properties": {
+  "@id": "x",
+  "elevation": {
+   "unitCode": "wmoUnit:m",
+   "value": 45
+  },
+  "station": "https://api.weather.gov/stations/KBWI",
+  "stationId": "KBWI",
+  "stationName": "Baltimore-Washington International Airport",
+  "timestamp": "2026-12-09T03:30:00+00:00",
+  "rawMessage": "KBWI 090330Z ...",
+  "textDescription": "Clear",
+  "icon": "https://api.weather.gov/icons/land/night/skc?size=medium",
+  "presentWeather": [],
+  "temperature": {
+   "unitCode": "wmoUnit:degC",
+   "value": 5.0,
+   "qualityControl": "V"
+  },
+  "dewpoint": {
+   "unitCode": "wmoUnit:degC",
+   "value": -1.7,
+   "qualityControl": "V"
+  },
+  "windDirection": {
+   "unitCode": "wmoUnit:degree_(angle)",
+   "value": 320,
+   "qualityControl": "V"
+  },
+  "windSpeed": {
+   "unitCode": "wmoUnit:km_h-1",
+   "value": 8.28,
+   "qualityControl": "V"
+  },
+  "windGust": {
+   "unitCode": "wmoUnit:km_h-1",
+   "value": null,
+   "qualityControl": "V"
+  },
+  "barometricPressure": {
+   "unitCode": "wmoUnit:Pa",
+   "value": 102030,
+   "qualityControl": "V"
+  },
+  "seaLevelPressure": {
+   "unitCode": "wmoUnit:Pa",
+   "value": 102050,
+   "qualityControl": "V"
+  },
+  "visibility": {
+   "unitCode": "wmoUnit:m",
+   "value": 16090,
+   "qualityControl": "V"
+  },
+  "maxTemperatureLast24Hours": {
+   "unitCode": "wmoUnit:degC",
+   "value": null,
+   "qualityControl": "V"
+  },
+  "minTemperatureLast24Hours": {
+   "unitCode": "wmoUnit:degC",
+   "value": null,
+   "qualityControl": "V"
+  },
+  "precipitationLastHour": {
+   "unitCode": "wmoUnit:mm",
+   "value": null,
+   "qualityControl": "V"
+  },
+  "relativeHumidity": {
+   "unitCode": "wmoUnit:percent",
+   "value": 61.3,
+   "qualityControl": "V"
+  },
+  "windChill": {
+   "unitCode": "wmoUnit:degC",
+   "value": 3.1,
+   "qualityControl": "V"
+  },
+  "heatIndex": {
+   "unitCode": "wmoUnit:degC",
+   "value": null,
+   "qualityControl": "V"
+  },
+  "cloudLayers": [
+   {
+    "base": {
+     "unitCode": "wmoUnit:m",
+     "value": null
+    },
+    "amount": "CLR"
+   }
+  ]
+ }
+}

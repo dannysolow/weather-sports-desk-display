@@ -4,6 +4,7 @@
 #include "ota.h"
 #include "portal.h"
 #include "settings.h"
+#include "weather.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +33,7 @@ static const char *TAG = "app";
 #define RESTART_AFTER_MS  8000      /* after saving, so the phone can read the result */
 #define OTA_BOOT_DELAY_S  120       /* first update check after start */
 #define OTA_HOUR          3         /* daily check, local time, random minute */
-#define PROVE_ONLINE_S    (10 * 60) /* an update that can't get online and draw in this long rolls back */
+#define PROVE_ONLINE_S    (10 * 60) /* an update that can't show live weather in this long rolls back */
 #define PROVE_GIVE_UP_S   (30 * 60) /* ...unless the network was down: then keep it */
 #define PAUSE_S           120       /* a tap holds the current screen this long */
 
@@ -41,6 +42,8 @@ static volatile bool s_dirty = true;
 static volatile bool s_in_hw_test;
 static volatile bool s_in_setup;
 static volatile bool s_req_setup, s_req_cancel, s_req_hw_test, s_req_tap;
+static volatile int s_req_swipe;
+static TaskHandle_t s_app_task;
 
 /* Rotating screens: see pages.c. Data fetching per screen arrives with each milestone. */
 static int s_page;
@@ -54,6 +57,10 @@ static bool s_boot_ota_done;
 static int s_ota_yday = -1;
 static int s_ota_minute;
 static char *s_http;
+static uint32_t s_wx_seq;
+static wx_obs_t s_obs;          /* render scratch, too big for the stack */
+static wx_forecast_t s_fc;
+static wx_view_t s_view;
 
 /* ----------------------------------------------------------------- render */
 
@@ -75,10 +82,17 @@ static void render(time_t now)
         snprintf(date, sizeof date, "%s \xC2\xB7 %s", d, s_cfg.tz_label);
         const page_def_t *p = &k_pages[s_page];
         ui_pager_t pg = { .page = s_page, .pages = k_n_pages, .paused = now < s_paused_until };
-        ui_show_placeholder(p->title, p->sub, p->body, clock, date, pg);
-        /* Skeleton rule: a build proves itself by getting online and drawing a screen.
-         * M1 tightens this to "drew live weather". */
-        if (!s_marked_valid) {
+        if (p->kind == PAGE_WEATHER) {
+            const place_t *pl = &s_cfg.place[p->place];
+            bool ho, hf;
+            weather_get(p->place, &s_obs, &s_fc, &ho, &hf);
+            wx_view_build(ho ? &s_obs : NULL, hf ? &s_fc : NULL, now, &s_view);
+            ui_show_weather(&s_view, pl->label, pl->sub, clock, date, pg);
+        } else {
+            ui_show_placeholder(p->title, p->sub, p->body, clock, date, pg);
+        }
+        /* A build proves itself by getting a forecast and drawing a screen with it. */
+        if (!s_marked_valid && weather_any_forecast()) {
             esp_ota_mark_app_valid_cancel_rollback();
             s_marked_valid = true;
         }
@@ -110,10 +124,27 @@ static void exit_hw_test(void)
 static void open_setup(void) { s_req_setup = true; }
 static void cancel_setup(void) { s_req_cancel = true; }
 static void open_hw_test(void) { s_req_hw_test = true; }
-static void tapped(void) { s_req_tap = true; }
+/* Wake the app task so taps and swipes take effect at once, not on the next tick. */
+static void wake(void)
+{
+    if (s_app_task) xTaskNotifyGive(s_app_task);
+}
 
-/* Moves to the next screen when its time is up; a tap pauses (or resumes). Only while
- * online: other states stay on their own screen. */
+static void tapped(void)
+{
+    s_req_tap = true;
+    wake();
+}
+
+static void swiped(int step)
+{
+    s_req_swipe += step;
+    wake();
+}
+
+/* Moves to the next screen when its time is up; a tap pauses (or resumes); a swipe
+ * moves one screen either way and restarts that screen's time (a pause stays on). Only
+ * while online: other states stay on their own screen. */
 static void rotate(time_t now)
 {
     bool ready = net_connected() && net_time_synced() && !s_in_setup && !s_in_hw_test;
@@ -128,7 +159,16 @@ static void rotate(time_t now)
         s_page_since = now;
         s_dirty = true;
     }
+    int swipe = s_req_swipe;
+    s_req_swipe = 0;
     if (!s_ready) return;
+    if (swipe) {
+        s_page = ((s_page + swipe) % k_n_pages + k_n_pages) % k_n_pages;
+        s_page_since = now;
+        if (s_paused_until) s_paused_until = now + PAUSE_S;
+        s_dirty = true;
+        return;
+    }
     if (now < s_paused_until) return;
     if (s_paused_until) { /* pause just ended */
         s_paused_until = 0;
@@ -161,15 +201,19 @@ static const char *reset_name(esp_reset_reason_t r)
     }
 }
 
-/* "v0.1.0 · up 2d 03:14 (power on)\n123 KB free, low 98 KB" */
+/* "v0.2.0 · up 2d 03:14 (power on)\n123 KB free, low 98 KB\nweather 3 min ago\n412 ok, 2 failed" */
 static void build_info(char *out, size_t len)
 {
     int64_t up = esp_timer_get_time() / 1000000;
-    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n%u KB free, low %u KB",
+    weather_stats_t ws = weather_stats();
+    char ago[24] = "never";
+    if (ws.last_ok) snprintf(ago, sizeof ago, "%ld min ago", (long)((time(NULL) - ws.last_ok) / 60));
+    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n%u KB free, low %u KB\nweather %s\n%u ok, %u failed",
              esp_app_get_description()->version, (int)(up / 86400), (int)(up / 3600 % 24),
              (int)(up / 60 % 60), reset_name(esp_reset_reason()),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024), ago,
+             (unsigned)ws.ok, (unsigned)ws.failed);
 }
 
 static void show_setup_cb(void *arg)
@@ -261,15 +305,15 @@ static void handle_setup(void)
 
 /* ------------------------------------------------------------------- OTA */
 
-/* A new build proves itself by drawing a rotating screen while online (render marks it
- * valid). If it was online for 10 min and still couldn't, go back to the previous
- * build. If the network was down, there's no way to judge it, so keep it after 30 min. */
+/* A new build proves itself by getting a forecast and drawing (render marks it valid).
+ * If it was online for 10 min and still couldn't, go back to the previous build. If the
+ * network was down, there's no way to judge it, so keep it after 30 min. */
 static void check_valid(void)
 {
     if (s_marked_valid) return;
     int64_t up_s = esp_timer_get_time() / 1000000;
     if (s_pending && s_online_s >= PROVE_ONLINE_S) {
-        ESP_LOGE(TAG, "update never drew a screen while online; rolling back");
+        ESP_LOGE(TAG, "update never got weather; rolling back");
         esp_ota_mark_app_invalid_rollback_and_reboot();
     }
     if (!s_pending || up_s >= PROVE_GIVE_UP_S) {
@@ -314,8 +358,15 @@ static void app_task(void *arg)
     (void)arg;
     int last_minute = -1;
     bool last_online = false;
+    int64_t last_tick_s = esp_timer_get_time() / 1000000;
     for (;;) {
         handle_setup();
+        weather_set_paused(s_in_setup);
+        uint32_t seq = weather_seq();
+        if (seq != s_wx_seq) {
+            s_wx_seq = seq;
+            s_dirty = true;
+        }
         time_t now = time(NULL);
         bool synced = net_time_synced();
         bool online = net_connected();
@@ -337,11 +388,14 @@ static void app_task(void *arg)
             lvgl_port_unlock();
         }
 
-        if (online && !s_in_setup) s_online_s++;
+        int64_t up_s = esp_timer_get_time() / 1000000;
+        if (online && !s_in_setup) s_online_s += (uint32_t)(up_s - last_tick_s);
+        last_tick_s = up_s;
         check_valid();
         maybe_update(&tm, online && synced);
 
-        vTaskDelay(pdMS_TO_TICKS(s_in_setup ? 250 : 1000));
+        /* Sleep until the next second, or until a tap or swipe wakes us. */
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(s_in_setup ? 250 : 1000));
     }
 }
 
@@ -351,13 +405,13 @@ void app_start(void)
     ota_boot();
     s_pending = ota_pending_verify();
     s_ota_minute = (int)(esp_random() % 60);
-    if (s_pending) ESP_LOGW(TAG, "first boot of %s; it must get online and draw to stay", esp_app_get_description()->version);
+    if (s_pending) ESP_LOGW(TAG, "first boot of %s; it must show weather to stay", esp_app_get_description()->version);
     setenv("TZ", s_cfg.tz, 1);
     tzset();
 
     s_http = heap_caps_malloc(HTTP_BUF, MALLOC_CAP_SPIRAM);
     ui_callbacks_t cb = { .on_open_setup = open_setup, .on_cancel_setup = cancel_setup,
-                          .on_hw_test = open_hw_test, .on_tap = tapped };
+                          .on_hw_test = open_hw_test, .on_tap = tapped, .on_swipe = swiped };
     ui_init(&cb);
 
     /* Rollback test: a release whose version contains "-broken" crashes on purpose, so the
@@ -376,5 +430,6 @@ void app_start(void)
 
     if (settings_has_wifi(&s_cfg)) net_connect(s_cfg.wifi_ssid, s_cfg.wifi_pass);
     /* Core 0, with Wi-Fi; the panel and LVGL are on core 1. */
-    xTaskCreatePinnedToCore(app_task, "app", 8192, NULL, 4, NULL, 0);
+    weather_start(&s_cfg);
+    xTaskCreatePinnedToCore(app_task, "app", 8192, NULL, 4, &s_app_task, 0);
 }

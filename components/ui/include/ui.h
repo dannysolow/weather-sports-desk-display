@@ -4,12 +4,14 @@
  * Call from the LVGL thread (on device: inside lvgl_port_lock). */
 #include <stdbool.h>
 #include "lvgl.h"
+#include "wx_view.h"
 
 typedef struct {
     void (*on_open_setup)(void);   /* gear in the bottom strip, "Set up Wi-Fi" on no-Wi-Fi */
     void (*on_cancel_setup)(void); /* Cancel on the setup screen */
     void (*on_hw_test)(void);      /* "Hardware test" on the setup screen */
     void (*on_tap)(void);          /* a tap anywhere else on the rotating screens */
+    void (*on_swipe)(int step);    /* horizontal swipe on a rotating screen: +1 next, -1 back */
 } ui_callbacks_t;
 
 void ui_init(const ui_callbacks_t *cb);
@@ -25,6 +27,10 @@ typedef struct {
  * a centred note, and the shared bottom strip (clock, date, dots, gear). */
 void ui_show_placeholder(const char *title, const char *sub, const char *body, const char *clock,
                          const char *date, ui_pager_t pg);
+
+/* Weather for one place (A1, A2). title "Ellicott City, MD", sub "21042 · obs. BWI airport". */
+void ui_show_weather(const wx_view_t *v, const char *title, const char *sub, const char *clock,
+                     const char *date, ui_pager_t pg);
 
 /* place: top-left label. ssid: network it can't reach. last: extra line, may be "". */
 void ui_show_no_wifi(const char *place, const char *time, const char *ssid, const char *last);

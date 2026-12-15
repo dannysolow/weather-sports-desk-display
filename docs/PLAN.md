@@ -53,8 +53,8 @@ against saved responses in `sim/fixtures/`, and live checks happen on the device
 
 | | What | Done when | Target |
 |---|---|---|---|
-| M0 | Skeleton (this repo's first PR) | CI green; flashed board rotates 7 placeholder screens; phone setup works; an update installs | Dec 15-16 |
-| M1 | Weather A1 + A2 | Both screens show live NWS data on the board; rollback proof switches to "drew live weather" | Dec 17 |
+| M0 | Skeleton (done, v0.1.0) | CI green; flashed board rotates 7 placeholder screens; phone setup works; an update installs | Dec 15-16 |
+| M1 | Weather A1 + A2, swipe between screens | Both screens show live NWS data on the board; rollback proof switches to "drew live weather" | Dec 17 |
 | M2 | Teams A3-A5 | Next games for all three teams, offseason state for the Orioles, logos | Dec 18-19 |
 | M3 | Tides A6 + garden A7 | Tide curve or hi/lo list, moon, sun; daily quote; frost tile | Dec 19-20 |
 | M4 | Polish + soak | Feed-down and no-Wi-Fi states, 48 h soak with no resets | Dec 20-22 |
@@ -65,8 +65,6 @@ the way Dad's display will be.
 
 ## Open questions
 
-- Has the second board arrived? M0 needs it on the desk.
-- Release downloads need this repo to be public (it was created private).
 - Tide screen: hi/lo list (what the nearest station provides) or a smooth curve drawn
   from the hi/lo points? The mockup draws a curve.
 

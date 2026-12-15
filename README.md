@@ -18,25 +18,33 @@ The build plan, data sources and milestones are in [docs/PLAN.md](docs/PLAN.md).
 
 | Milestone | What | State |
 |---|---|---|
-| M0 | Skeleton: rename, METAR code removed, 7 placeholder screens rotating, Wi-Fi setup, updates | in review |
-| M1 | Weather screens (Ellicott City, Parrish) from the National Weather Service | |
+| M0 | Skeleton: rename, METAR code removed, 7 placeholder screens rotating, Wi-Fi setup, updates | done (v0.1.0) |
+| M1 | Weather screens (Ellicott City, Parrish) from the National Weather Service; swipe between screens | in review |
 | M2 | Team schedule screens (Ravens, Orioles, St. Louis CITY SC) | |
 | M3 | Tides + moon screen, garden quote + frost screen | |
 | M4 | Feed-down and no-Wi-Fi states, 48 h soak | |
 
 ## Screens
 
-Rendered by the simulator (`docs/screens/`). The content screens are placeholders until
-their milestone lands.
+Rendered by the simulator (`docs/screens/`) from sample NWS responses. Screens without
+their milestone yet are placeholders.
 
 | | |
 |---|---|
-| ![Ellicott City](docs/screens/page1.png) | ![Ravens, paused](docs/screens/page3.png) |
+| ![Ellicott City](docs/screens/weather_ellicott_city.png) | ![Parrish](docs/screens/weather_parrish.png) |
+| ![Stale weather](docs/screens/weather_stale.png) | ![Orioles, placeholder](docs/screens/page4.png) |
 | ![No Wi-Fi](docs/screens/no_wifi.png) | ![Setup](docs/screens/setup.png) |
 
-Rotation: Ellicott City 20 s, Parrish 15 s, the rest 12 s each. A tap holds the current
-screen for 2 minutes (pause mark next to the dots); another tap resumes. The gear opens
-phone setup.
+Rotation: Ellicott City 20 s, Parrish 15 s, the rest 12 s each. Swipe left for the next
+screen, right for the previous one; the screen you land on gets its full time. A tap
+holds the current screen for 2 minutes (pause mark next to the dots); another tap
+resumes. The gear opens phone setup.
+
+Weather: the big number is the latest observation from the nearby airport (BWI, SRQ),
+refreshed every 10 minutes; it shows `--` once the observation is over 2 hours old, and
+"Last update" turns amber. The outlook line and the four day tiles come from the NWS
+7-day forecast (every 30 minutes). A tile's rain chance is the higher of the day and the
+night after it, in blue from 50%.
 
 ## Build
 
@@ -60,8 +68,8 @@ minute past 3 AM local time. If the release is newer than the running build, it 
 `weather-sports-desk-display.bin`, checks it against the SHA-256 digest GitHub publishes
 for the asset, and restarts into it. The new build must prove itself to stay:
 
-- Gets online and draws a rotating screen: kept. (From M1 on: draws live weather.)
-- Online for 10 minutes without doing that, or crashes before then: the bootloader goes
+- Gets a forecast from the NWS and draws: kept.
+- Online for 10 minutes without that, or crashes before then: the bootloader goes
   back to the previous build, and that version is never downloaded again.
 - Network down the whole time (can't judge): kept after 30 minutes.
 
@@ -77,19 +85,22 @@ dependencies, so they build on a desktop. No SDL needed: it renders PNGs.
 
 ```sh
 cmake -S sim -B build-sim && cmake --build build-sim -j
-ctest --test-dir build-sim             # formatting, sun times, release parsing
+ctest --test-dir build-sim             # formatting, sun times, NWS parsing, release parsing
 build-sim/render_screens docs/screens  # one PNG per screen
 ```
 
-Fonts are Inter and JetBrains Mono (SIL OFL), converted by `tools/gen_fonts.sh`.
+Fonts are Inter and JetBrains Mono (SIL OFL), converted by `tools/gen_fonts.sh`. Weather
+icons are line art rasterized to alpha-only images by `tools/gen_icons.py`.
 
 ## Layout
 
 - `components/board`: pins, CH422G expander, RGB panel (bounce buffers), GT911, LVGL port
 - `components/core`: clock/date formatting, sunrise/sunset (unit-tested)
+- `components/wx`: NWS observation/forecast/points parsing and the weather view model (unit-tested)
 - `components/ui`: every screen, shared by device and simulator
 - `components/update`: GitHub release parsing and version comparison (unit-tested)
-- `main`: app entry and rotation (`app.c`), the screen list (`pages.c`), Wi-Fi/clock/HTTPS
+- `main`: app entry and rotation (`app.c`), the screen list (`pages.c`), NWS fetching
+  (`weather.c`), Wi-Fi/clock/HTTPS
   (`net.c`), NVS settings (`settings.c`), updates (`ota.c`), phone setup hotspot + captive
   page (`portal.c`, `portal.html`); hardware test screen, drift stress test, on-device
   screen preview

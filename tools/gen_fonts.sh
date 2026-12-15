@@ -19,7 +19,15 @@ gen() { # name file size range
     --lv-include lvgl.h --lv-font-name "$1" -o "$out/$1.c"
 }
 
+# Weather temperature: digits, minus, degree sign only.
+TEMP_RANGE="0x20,0x2D,0x30-0x39,0xB0,0x2212"
+
+gen font_inter_800_104 "$inter/inter-latin-800-normal.woff" 104 "$TEMP_RANGE"
 gen font_inter_700_72 "$inter/inter-latin-700-normal.woff" 72 "$BIG_RANGE"
+gen font_inter_700_30 "$inter/inter-latin-700-normal.woff" 30 "$TEXT_RANGE"
+gen font_inter_600_26 "$inter/inter-latin-600-normal.woff" 26 "$TEXT_RANGE"
+gen font_inter_400_17 "$inter/inter-latin-400-normal.woff" 17 "$TEXT_RANGE"
+gen font_inter_400_16 "$inter/inter-latin-400-normal.woff" 16 "$TEXT_RANGE"
 gen font_inter_700_40 "$inter/inter-latin-700-normal.woff" 40 "$TEXT_RANGE"
 gen font_inter_700_32 "$inter/inter-latin-700-normal.woff" 32 "$TEXT_RANGE"
 gen font_inter_700_36 "$inter/inter-latin-700-normal.woff" 36 "$TEXT_RANGE"
