@@ -5,7 +5,7 @@
 #include "sched.h"
 
 #define SCHED_ROWS 4
-#define SCHED_STALE_S (24 * 3600)   /* no successful update in this long: say so */
+#define SCHED_STALE_S (12 * 3600)   /* no successful update in this long: say so */
 
 typedef struct {
     char date[16];       /* "Today", "Tomorrow", "Sun, Dec 27" */
@@ -20,7 +20,8 @@ typedef struct {
     bool have;           /* fetched at least once */
     char record[24];     /* "4-9" or "Offseason" */
     char sub[64];        /* "Last: L 32-33 vs Buccaneers" */
-    bool stale;          /* sub replaced by "Schedule last updated ..." (amber) */
+    bool stale;          /* no good fetch in SCHED_STALE_S: banner says since when */
+    char banner[64];     /* "Schedule not updated since Sun, Dec 13" */
     int n_rows;
     sched_row_t rows[SCHED_ROWS];
     bool rows_past;      /* rows[0] is the last game (nothing upcoming) */

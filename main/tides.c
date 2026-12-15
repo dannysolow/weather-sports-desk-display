@@ -1,5 +1,6 @@
 #include "tides.h"
 #include "net.h"
+#include "cache.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -42,6 +43,7 @@ static bool fetch(void)
     s_have = true;
     s_seq++;
     xSemaphoreGive(s_lock);
+    cache_save("tides", &s_scratch, sizeof s_scratch);
     ESP_LOGI(TAG, "%d highs and lows", s_scratch.n);
     return true;
 }
@@ -70,6 +72,7 @@ void tides_start(void)
         ESP_LOGE(TAG, "out of memory");
         return;
     }
+    s_have = cache_load("tides", &s_tide, sizeof s_tide);
     xTaskCreatePinnedToCore(tides_task, "tides", 6144, NULL, 3, NULL, 0);
 }
 

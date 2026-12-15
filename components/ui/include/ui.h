@@ -25,6 +25,10 @@ typedef struct {
     bool paused;
 } ui_pager_t;
 
+/* Amber note in the bottom strip of every rotating screen, in place of the dots, until
+ * cleared with NULL or "". For "no Wi-Fi, showing saved data". */
+void ui_set_banner(const char *text);
+
 /* Placeholder for a rotating screen that isn't built yet: header title and subtitle,
  * a centred note, and the shared bottom strip (clock, date, dots, gear). */
 void ui_show_placeholder(const char *title, const char *sub, const char *body, const char *clock,

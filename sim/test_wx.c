@@ -117,11 +117,19 @@ int main(int argc, char **argv)
 
     /* daytime: today's period is not a tile, outlook shows high and low */
     wx_view_build(&obs, &fc, NOW + 9 * 3600, &v); /* Wed 7:45 AM: fc still starts Tonight */
-    EXPECT_STR(v.outlook, "Low 31\xC2\xB0");
+    EXPECT_STR(v.outlook, "High 54\xC2\xB0 \xC2\xB7 Low 35\xC2\xB0"); /* Tonight is over: Wednesday */
     EXPECT_STR(v.days[0].dow, "THU");
     EXPECT_STR(v.temp, "--");      /* observation is 9 h old */
     EXPECT(v.stale);
-    EXPECT_STR(v.updated, "Last update 10:30 PM");
+    EXPECT_STR(v.updated, "Last update yesterday 10:30 PM");
+
+    /* Saved forecast after a restart, two days on: only the periods still ahead. */
+    wx_view_build(NULL, &fc, NOW + 2 * 86400 + 4 * 3600, &v); /* Fri 2:45 AM */
+    EXPECT(v.have);
+    EXPECT_STR(v.days[0].dow, "SAT");
+    EXPECT(v.stale);
+    wx_view_build(NULL, &fc, NOW + 30 * 86400, &v);            /* every period over */
+    EXPECT(!v.have);
 
     /* Parrish: calm wind with no direction, fog */
     EXPECT(wx_parse_obs(load(dir, "nws_obs_ksrq.json"), &obs));

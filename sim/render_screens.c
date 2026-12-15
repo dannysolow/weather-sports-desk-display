@@ -142,6 +142,15 @@ int main(int argc, char **argv)
         ui_show_weather(&v, places[1].title, places[1].sub, clock, date,
                         (ui_pager_t){ .page = 1, .pages = k_n_pages });
         render(disp, dir, "weather_loading");
+        /* Wi-Fi down since late morning the next day: the forecast saved last night,
+         * its finished periods skipped, and the banner in place of the dots. */
+        wx_parse_forecast(load(places[0].fc), &fc);
+        wx_view_build(NULL, &fc, now + 15 * 3600, &v);
+        ui_set_banner("No Wi-Fi since 11:20 AM \xC2\xB7 showing saved info");
+        ui_show_weather(&v, places[0].title, places[0].sub, "1:45 PM", "Wed, Dec 9 \xC2\xB7 Eastern",
+                        (ui_pager_t){ .page = 0, .pages = k_n_pages });
+        render(disp, dir, "weather_offline");
+        ui_set_banner(NULL);
     }
 
     /* Team screens from the schedule fixtures, Tue Dec 15 11:00 AM EST. */
@@ -163,6 +172,10 @@ int main(int argc, char **argv)
         sched_view_build(&s, now, now, &v);
         ui_show_team(&v, UI_TEAM_RAVENS, "11:00 AM", date, (ui_pager_t){ .page = page_of[0], .pages = k_n_pages });
         render(disp, dir, "team_ravens");
+        /* Online, but ESPN has failed for two days. */
+        sched_view_build(&s, now - 2 * 86400, now, &v);
+        ui_show_team(&v, UI_TEAM_RAVENS, "11:00 AM", date, (ui_pager_t){ .page = page_of[0], .pages = k_n_pages });
+        render(disp, dir, "team_feed_down");
 
         sched_clear(&s);
         j = load("mlb_bal_spring.json");
@@ -259,7 +272,9 @@ int main(int argc, char **argv)
 
     ui_show_setup("WIFI:T:WPA;S:Display-Setup-4F2A;P:kite-7342;;", "Display-Setup-4F2A", "kite-7342",
                   "http://192.168.4.1");
-    ui_setup_info("v0.4.1 \xC2\xB7 up 2d 03:14 (power on)\n123 KB free, low 98 KB\nweather 3 min ago, 412 ok, 2 failed\nKBWI 12m\nKTPA 8m (KSRQ no temp)\ngames 36 ok, 0 failed");
+    ui_setup_info("v0.5.0 \xC2\xB7 up 2d 03:14 (power on)\nheap 123 low 98 \xC2\xB7 psram low 6012 KB\n"
+                  "weather 3 min ago, 412 ok, 2 failed\nKBWI 12m \xC2\xB7 KTPA 8m (KSRQ no temp)\n"
+                  "games 36 ok, 0 failed\nwifi drops 1, max 3m \xC2\xB7 nvs 402/756");
     render(disp, dir, "setup");
     ui_setup_status("Checking HomeNetwork\xE2\x80\xA6");
     render(disp, dir, "setup_checking");

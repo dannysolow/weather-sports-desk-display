@@ -60,8 +60,8 @@ against saved responses in `sim/fixtures/`, and live checks happen on the device
 | M0 | Skeleton (done, v0.1.0) | CI green; flashed board rotates 7 placeholder screens; phone setup works; an update installs | Dec 15-16 |
 | M1 | Weather A1 + A2, swipe between screens (done, v0.2.0) | Both screens show live NWS data on the board; rollback proof switches to "drew live weather" | Dec 17 |
 | M2 | Teams A3-A5 (done, v0.3.0) | Next games for all three teams, offseason state for the Orioles, logos | Dec 18-19 |
-| M3 | Tides A6 + garden A7 (in review, v0.4.0) | Tide curve or hi/lo list, moon, sun; daily quote; frost tile | Dec 19-20 |
-| M4 | Polish + soak | Feed-down and no-Wi-Fi states, 48 h soak with no resets | Dec 20-22 |
+| M3 | Tides A6 + garden A7 (done, v0.4.0) | Tide curve or hi/lo list, moon, sun; daily quote; frost tile | Dec 19-20 |
+| M4 | Polish + soak (states in review, v0.5.0) | Feed-down and no-Wi-Fi states, 48 h soak with no resets | Dec 20-22 |
 | | Frame | In the shadow box, powered over USB-C | Dec 23 |
 
 Each milestone ships as a release, so the board updates itself and every step is tested
@@ -73,9 +73,11 @@ the way Dad's display will be.
 
 ## Risks
 
-- **ESPN's API is unofficial.** Mitigation: the last good schedule stays on screen (in
-  RAM, refetched after a restart) with its age once it is a day old; parsers tolerate
-  missing fields.
+- **ESPN's API is unofficial.** Mitigation: the last good schedule stays on screen (and
+  in flash across restarts) with an amber note after 12 hours; parsers tolerate missing
+  fields.
+- **NVS space.** Saved data (about 9 KB) shares the 24 KB NVS partition with settings.
+  A save is skipped if it would leave less than one spare page, so settings always fit.
 - **Response sizes.** The MLS team schedule is about 650 KB and grows through a season.
   The buffer is 1 MB of PSRAM; a response that doesn't fit counts as a failed fetch.
 - **Season rollover.** When ESPN switches the default season for MLS (Feb) and NFL

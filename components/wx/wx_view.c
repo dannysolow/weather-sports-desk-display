@@ -41,13 +41,19 @@ static int local_day(time_t t)
 void wx_view_build(const wx_obs_t *obs, const wx_forecast_t *fc, time_t now, wx_view_t *out)
 {
     memset(out, 0, sizeof *out);
-    if (fc && fc->n == 0) fc = NULL;
+    /* A forecast saved before a restart can start in the past: skip the periods that
+     * are over. NWS periods run back to back; the last one gets 12 hours. */
+    int first = 0;
+    while (fc && first < fc->n &&
+           (first + 1 < fc->n ? fc->p[first + 1].start : fc->p[first].start + 12 * 3600) <= now)
+        first++;
+    if (fc && first >= fc->n) fc = NULL;
     bool fresh = obs && obs->time && now - obs->time <= WX_OBS_STALE_S;
     out->have = fresh || fc;
     snprintf(out->temp, sizeof out->temp, "--");
     if (!out->have) return;
 
-    const wx_period_t *p0 = fc ? &fc->p[0] : NULL;
+    const wx_period_t *p0 = fc ? &fc->p[first] : NULL;
 
     /* Now */
     if (fresh && obs->has_temp) fmt_temp((int)lroundf(obs->temp_f), out->temp, sizeof out->temp);
@@ -70,8 +76,8 @@ void wx_view_build(const wx_obs_t *obs, const wx_forecast_t *fc, time_t now, wx_
     if (p0) {
         char a[12], b[12];
         fmt_temp(p0->temp_f, a, sizeof a);
-        if (p0->day && fc->n > 1 && !fc->p[1].day) {
-            fmt_temp(fc->p[1].temp_f, b, sizeof b);
+        if (p0->day && first + 1 < fc->n && !fc->p[first + 1].day) {
+            fmt_temp(fc->p[first + 1].temp_f, b, sizeof b);
             snprintf(out->outlook, sizeof out->outlook, "High %s " MIDDOT " Low %s", a, b);
         } else if (p0->day) {
             snprintf(out->outlook, sizeof out->outlook, "High %s", a);
@@ -88,7 +94,14 @@ void wx_view_build(const wx_obs_t *obs, const wx_forecast_t *fc, time_t now, wx_
     if (upd) {
         out->stale = obs && obs->time ? !fresh : now - upd > FC_STALE_S;
         fmt_clock(upd, clock, sizeof clock);
-        snprintf(out->updated, sizeof out->updated, "%s %s", out->stale ? "Last update" : "Updated", clock);
+        char when[24] = "";
+        if (local_day(upd) != local_day(now)) {
+            static const char *dows[] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+            struct tm tm;
+            localtime_r(&upd, &tm);
+            snprintf(when, sizeof when, "%s ", local_day(now) - local_day(upd) == 1 ? "yesterday" : dows[tm.tm_wday]);
+        }
+        snprintf(out->updated, sizeof out->updated, "%s %s%s", out->stale ? "Last update" : "Updated", when, clock);
     }
 
     /* Next days: each daytime period after today, with the night after it. */

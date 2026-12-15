@@ -104,7 +104,7 @@ void sched_view_build(const sched_t *s, time_t updated, time_t now, sched_view_t
     if (updated && now - updated > SCHED_STALE_S) {
         char d[16];
         fmt_date(updated, d, sizeof d);
-        snprintf(v->sub, sizeof v->sub, "Schedule last updated %s", d);
+        snprintf(v->banner, sizeof v->banner, "Schedule not updated since %s", d);
         v->stale = true;
     }
 
