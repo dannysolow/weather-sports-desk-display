@@ -1,3 +1,3 @@
 #pragma once
-/* The weather display: fetch loop and screen selection. */
+/* Screen rotation, setup, updates. */
 void app_start(void);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Weather display setup</title>
+<title>Display setup</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -29,8 +29,8 @@
 </head>
 <body>
 <main>
-  <h1>Weather display setup</h1>
-  <p class="lead">Choose the Wi-Fi the display should use and the airport to show.</p>
+  <h1>Display setup</h1>
+  <p class="lead">Choose the Wi-Fi the display should use.</p>
 
   <form id="f" autocomplete="off">
     <label for="net">Wi-Fi network</label>
@@ -49,10 +49,6 @@
       </div>
     </div>
 
-    <label for="apt">Airport</label>
-    <input id="apt" maxlength="4" placeholder="KVKX" autocapitalize="characters" autocorrect="off" spellcheck="false">
-    <div class="small">The FAA or ICAO code. If the airport has no weather station, the display uses the nearest one.</div>
-
     <label for="tz">Time zone</label>
     <select id="tz">
       <option value="0">Eastern</option>
@@ -63,10 +59,6 @@
       <option value="5">Alaska</option>
       <option value="6">Hawaii</option>
     </select>
-
-    <label for="pilot">Pilot's name</label>
-    <input id="pilot" maxlength="20" placeholder="Matt" autocapitalize="words" autocorrect="off" spellcheck="false">
-    <div class="small">The main screen says hello as "Captain" plus this name. Leave it blank to turn that off.</div>
 
     <button class="primary" id="save" type="submit">Save and restart display</button>
   </form>
@@ -94,9 +86,7 @@ function fill(info) {
     if (!nets.some(n => n.s === info.ssid)) { sel.value = OTHER; $("other").value = info.ssid; }
     else sel.value = info.ssid;
   }
-  if (!$("apt").value) $("apt").value = info.home || "";
   if (info.tz !== undefined) $("tz").value = String(info.tz);
-  if (info.pilot !== undefined && !$("pilot").dataset.set) { $("pilot").value = info.pilot; $("pilot").dataset.set = "1"; }
   changed();
 }
 
@@ -148,15 +138,13 @@ $("show").addEventListener("click", () => {
 $("f").addEventListener("submit", async e => {
   e.preventDefault();
   const ssid = $("net").value === OTHER ? $("other").value.trim() : $("net").value;
-  const apt = $("apt").value.trim().toUpperCase();
   if (!ssid) return show("Choose a Wi-Fi network.", "err");
-  if (!/^[A-Z0-9]{3,4}$/.test(apt)) return show("Enter a 3 or 4 letter airport code, like KVKX.", "err");
   const n = nets.find(n => n.s === ssid);
   const pass = n && n.o ? "" : $("pass").value;
   if (pass && pass.length < 8) return show("Wi-Fi passwords are at least 8 characters.", "err");
   $("save").disabled = true;
   show("Sending…");
-  const body = new URLSearchParams({ ssid, pass, apt, tz: $("tz").value, pilot: $("pilot").value.trim() });
+  const body = new URLSearchParams({ ssid, pass, tz: $("tz").value });
   try {
     const r = await fetch("/save", { method: "POST", body });
     if (!r.ok) throw new Error(await r.text());

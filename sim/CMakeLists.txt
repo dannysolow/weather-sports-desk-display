@@ -1,9 +1,9 @@
-# Desktop simulator: renders every screen with fixture METARs to PNG files, and
-# runs the METAR formatting unit tests. No SDL or display needed.
+# Desktop simulator: renders every screen with sample data to PNG files, and runs
+# the unit tests. No SDL or display needed.
 #   cmake -S sim -B build-sim && cmake --build build-sim && ctest --test-dir build-sim
 #   build-sim/render_screens out/       # writes out/*.png
 cmake_minimum_required(VERSION 3.16)
-project(metar_sim C)
+project(display_sim C)
 set(CMAKE_C_STANDARD 11)
 
 set(ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
@@ -18,28 +18,25 @@ target_compile_options(lvgl PRIVATE -w)
 add_library(cjson STATIC ${ROOT}/third_party/cJSON/cJSON.c)
 target_include_directories(cjson PUBLIC ${ROOT}/third_party/cJSON)
 
-add_library(metar STATIC ${ROOT}/components/metar/metar.c ${ROOT}/components/metar/metar_view.c
-    ${ROOT}/components/metar/metar_json.c ${ROOT}/components/metar/station.c ${ROOT}/components/metar/taf_view.c ${ROOT}/components/metar/sun.c ${ROOT}/components/metar/greeting.c
-    ${ROOT}/components/metar/metar_fixtures.c)
-target_include_directories(metar PUBLIC ${ROOT}/components/metar/include)
-target_link_libraries(metar PRIVATE cjson)
-target_link_libraries(metar PUBLIC m)
-target_compile_options(metar PRIVATE -Wall -Wextra -Werror)
+add_library(core STATIC ${ROOT}/components/core/fmt.c ${ROOT}/components/core/sun.c)
+target_include_directories(core PUBLIC ${ROOT}/components/core/include)
+target_link_libraries(core PUBLIC m)
+target_compile_options(core PRIVATE -Wall -Wextra -Werror)
 
 file(GLOB UI_FONTS ${ROOT}/components/ui/fonts/*.c)
 add_library(ui STATIC ${ROOT}/components/ui/ui.c ${UI_FONTS})
 target_include_directories(ui PUBLIC ${ROOT}/components/ui/include)
-target_link_libraries(ui PUBLIC lvgl metar)
+target_link_libraries(ui PUBLIC lvgl)
 set_source_files_properties(${ROOT}/components/ui/ui.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror;-Wno-unused-parameter")
 
-add_executable(render_screens render_screens.c)
-target_link_libraries(render_screens ui)
-target_compile_definitions(render_screens PRIVATE FIXTURE_DIR="${CMAKE_CURRENT_LIST_DIR}/fixtures")
+add_executable(render_screens render_screens.c ${ROOT}/main/pages.c)
+target_include_directories(render_screens PRIVATE ${ROOT}/main)
+target_link_libraries(render_screens ui core)
 
 enable_testing()
-add_executable(test_metar test_metar.c)
-target_link_libraries(test_metar metar)
-add_test(NAME metar COMMAND test_metar ${CMAKE_CURRENT_LIST_DIR}/fixtures/taf_kadw_kdca.json)
+add_executable(test_core test_core.c)
+target_link_libraries(test_core core)
+add_test(NAME core COMMAND test_core)
 
 add_library(update STATIC ${ROOT}/components/update/release.c)
 target_include_directories(update PUBLIC ${ROOT}/components/update/include)

@@ -207,7 +207,7 @@ static esp_err_t on_http(esp_http_client_event_t *e)
 int net_https_get(const char *url, char *buf, size_t cap)
 {
     char ua[64];
-    snprintf(ua, sizeof ua, "metar-desk-display/%s", esp_app_get_description()->version);
+    snprintf(ua, sizeof ua, "weather-sports-desk-display/%s", esp_app_get_description()->version);
     sink_t sink = { .buf = buf, .cap = cap };
     esp_http_client_config_t cfg = {
         .url = url,

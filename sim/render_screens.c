@@ -7,11 +7,8 @@
 
 #include "lvgl.h"
 #include "src/libs/lodepng/lodepng.h"
-#include "metar_fixtures.h"
-#include "metar_view.h"
-#include "greeting.h"
-#include "sun.h"
-#include "taf.h"
+#include "fmt.h"
+#include "pages.h"
 #include "ui.h"
 
 #define W 800
@@ -82,74 +79,35 @@ int main(int argc, char **argv)
 
     ui_init(NULL);
 
-    ui_main_set_pager((ui_pager_t){ .page = 0, .pages = 3 });
-    const fixture_t *fx;
-    int n = fixtures_all(&fx);
-    for (int i = 0; i < n; i++) {
-        metar_view_t v;
-        metar_view_build(&fx[i].metar, fx[i].now, "Eastern", &v);
-        metar_view_set_home(&v, "KVKX", "Potomac Airfield", "Andrews");
-        greeting_build(&fx[i].metar, v.cat, v.stale, "Matt", fx[i].now, v.greeting, sizeof v.greeting);
-        ui_show_main(&v, true);
-        render(disp, dir, fx[i].name);
-    }
-
-    /* Forecast, from a TAF in the aviationweather.gov format */
+    /* Every rotating screen (placeholders until their milestones), plus a paused one. */
     {
-        static char json[16384];
-        FILE *f = fopen(FIXTURE_DIR "/taf_kadw_kdca.json", "rb");
-        size_t len = f ? fread(json, 1, sizeof json - 1, f) : 0;
-        if (f) fclose(f);
-        json[len] = 0;
-        static taf_t tafs[2];
-        int nt = taf_parse_json(json, tafs, 2);
-        if (nt < 1) {
-            fprintf(stderr, "taf fixture missing\n");
-            return 1;
-        }
         const time_t now = 1796773620; /* Tue Dec 8, 6:47 PM EST */
-        taf_view_t tv;
-        taf_view_build(&tafs[0], now, &tv);
         char clock[16], date[48], d[24];
-        metar_format_clock(now, clock, sizeof clock);
-        metar_format_date(now, d, sizeof d);
+        fmt_clock(now, clock, sizeof clock);
+        fmt_date(now, d, sizeof d);
         snprintf(date, sizeof date, "%s \xC2\xB7 Eastern", d);
-        ui_show_taf(&tv, "Andrews (KADW) for Potomac Airfield", clock, date,
-                    (ui_pager_t){ .page = 1, .pages = 3 });
-        render(disp, dir, "forecast");
-    }
-
-    /* Daylight at KVKX: afternoon, and after dark (shows tomorrow) */
-    {
-        static const struct { time_t now; const char *name; bool paused; } cases[] = {
-            { 1796847000, "daylight", false },       /* Wed Dec 9, 3:10 PM */
-            { 1796857200, "daylight_night", true },  /* Wed Dec 9, 6:00 PM */
-        };
-        for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-            sun_view_t sv;
-            sun_view_build(38.7486, -76.9559, cases[i].now, &sv);
-            char clock[16], date[48], d[24];
-            metar_format_clock(cases[i].now, clock, sizeof clock);
-            metar_format_date(cases[i].now, d, sizeof d);
-            snprintf(date, sizeof date, "%s \xC2\xB7 Eastern", d);
-            ui_show_sun(&sv, "Potomac Airfield (KVKX)", clock, date,
-                        (ui_pager_t){ .page = 2, .pages = 3, .paused = cases[i].paused });
-            render(disp, dir, cases[i].name);
+        for (int i = 0; i < k_n_pages; i++) {
+            const page_def_t *p = &k_pages[i];
+            ui_show_placeholder(p->title, p->sub, p->body, clock, date,
+                                (ui_pager_t){ .page = i, .pages = k_n_pages, .paused = i == 2 });
+            char name[32];
+            snprintf(name, sizeof name, "page%d", i + 1);
+            render(disp, dir, name);
         }
     }
 
-    ui_show_no_wifi("KVKX", "6:47 PM", "HomeNetwork", "Last report was VFR at 6:35 PM.");
+    ui_show_no_wifi("Ellicott City", "6:47 PM", "HomeNetwork", "");
     render(disp, dir, "no_wifi");
 
-    ui_show_setup("WIFI:T:WPA;S:METAR-Setup-4F2A;P:kite-7342;;", "METAR-Setup-4F2A", "kite-7342",
+    ui_show_setup("WIFI:T:WPA;S:Display-Setup-4F2A;P:kite-7342;;", "Display-Setup-4F2A", "kite-7342",
                   "http://192.168.4.1");
-    ui_setup_info("v0.0.7 \xC2\xB7 up 2d 03:14 (power on)\n123 KB free, low 98 KB\nweather 3 min ago\n412 ok, 2 failed");
+    ui_setup_info("v0.1.0 \xC2\xB7 up 2d 03:14 (power on)\n123 KB free, low 98 KB");
     render(disp, dir, "setup");
     ui_setup_status("Checking HomeNetwork\xE2\x80\xA6");
     render(disp, dir, "setup_checking");
     ui_setup_status("");
 
-    ui_show_message("Getting weather for KVKX", "Connected to HomeNetwork. This takes a few seconds.");
+    ui_show_message("Getting ready", "Connected to HomeNetwork. Setting the clock\xE2\x80\xA6");
     render(disp, dir, "message_first_boot");
     return 0;
 }

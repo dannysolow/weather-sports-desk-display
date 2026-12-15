@@ -17,7 +17,7 @@
 #define C_BORDER  0x262D36
 #define C_LABEL   0x94A3B8
 #define C_VALUE   0xF8FAFC
-#define C_VFR     0x15803D
+#define C_GREEN     0x15803D
 #define C_IFR     0xB91C1C
 #define C_STALE   0xFBBF24
 #define GRID_STEP 40
@@ -112,7 +112,7 @@ static void make_toggle(lv_obj_t *parent, const char *text, volatile bool *flag)
     lv_obj_set_style_shadow_width(b, 0, 0);
     lv_obj_set_style_pad_hor(b, 4, 0);
     lv_obj_set_style_bg_color(b, lv_color_hex(0x334155), 0);
-    lv_obj_set_style_bg_color(b, lv_color_hex(C_VFR), LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(b, lv_color_hex(C_GREEN), LV_STATE_CHECKED);
     lv_obj_add_event_cb(b, toggle_cb, LV_EVENT_VALUE_CHANGED, (void *)flag);
     lv_obj_t *l = lv_label_create(b);
     lv_obj_set_style_text_font(l, &lv_font_montserrat_14, 0);
@@ -237,7 +237,7 @@ static void build(void)
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(row, 12, 0);
-    lv_obj_t *b1 = make_button(row, C_VFR, start_cb, &s_btn_label);
+    lv_obj_t *b1 = make_button(row, C_GREEN, start_cb, &s_btn_label);
     lv_obj_set_flex_grow(b1, 1);
     lv_obj_t *preview_label;
     lv_obj_t *b3 = make_button(row, 0x1D4ED8, preview_cb, &preview_label);

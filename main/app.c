@@ -20,52 +20,33 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "metar_json.h"
-#include "metar_view.h"
-#include "greeting.h"
-#include "sun.h"
-#include "taf.h"
+#include "fmt.h"
+#include "pages.h"
 #include "ui.h"
 
 static const char *TAG = "app";
 
-#define FETCH_EVERY_S     (5 * 60)
-#define RETRY_EVERY_S     60
-#define NO_WIFI_AFTER_S   20   /* before the first report */
-#define MAX_REPORTS       12
+#define NO_WIFI_AFTER_S   20
 #define HTTP_BUF          (32 * 1024)
 #define SETUP_IDLE_S      (15 * 60) /* close setup if the phone never shows up */
 #define RESTART_AFTER_MS  8000      /* after saving, so the phone can read the result */
 #define OTA_BOOT_DELAY_S  120       /* first update check after start */
 #define OTA_HOUR          3         /* daily check, local time, random minute */
-#define PROVE_ONLINE_S    (10 * 60) /* an update that can't show weather in this long rolls back */
+#define PROVE_ONLINE_S    (10 * 60) /* an update that can't get online and draw in this long rolls back */
 #define PROVE_GIVE_UP_S   (30 * 60) /* ...unless the network was down: then keep it */
+#define PAUSE_S           120       /* a tap holds the current screen this long */
 
 static settings_t s_cfg;
-static metar_t s_reports[MAX_REPORTS];
-static metar_t s_cur;
-static bool s_have;
-static time_t s_last_try;
 static volatile bool s_dirty = true;
 static volatile bool s_in_hw_test;
 static volatile bool s_in_setup;
 static volatile bool s_req_setup, s_req_cancel, s_req_hw_test, s_req_tap;
 
-/* Rotating screens: main weather, forecast (if there is one), daylight. */
-enum { PAGE_MAIN, PAGE_TAF, PAGE_SUN };
-#define MAIN_SHOW_S   20
-#define EXTRA_SHOW_S  10
-#define PAUSE_S       120
-#define TAF_EVERY_S   (30 * 60)
-#define MAX_TAFS      2
-static int s_page = PAGE_MAIN;
-static uint32_t s_fetch_ok, s_fetch_fail;
-static time_t s_fetch_ok_at;
+/* Rotating screens: see pages.c. Data fetching per screen arrives with each milestone. */
+static int s_page;
+static bool s_ready;            /* online with the clock set: rotation runs */
 static time_t s_page_since;
 static time_t s_paused_until;
-static taf_t *s_tafs;          /* PSRAM */
-static int s_n_tafs;
-static time_t s_taf_try;
 static bool s_marked_valid;
 static bool s_pending;          /* first boot after an update, not yet proven */
 static uint32_t s_online_s;     /* seconds online this boot, for the rollback rule */
@@ -74,164 +55,29 @@ static int s_ota_yday = -1;
 static int s_ota_minute;
 static char *s_http;
 
-/* ------------------------------------------------------------------ fetch */
-
-static void build_url(char *url, size_t len)
-{
-    char ids[32] = "";
-    for (int i = 0; i < SETTINGS_MAX_STATIONS; i++) {
-        if (!s_cfg.station[i][0]) continue;
-        if (ids[0]) strncat(ids, ",", sizeof ids - strlen(ids) - 1);
-        strncat(ids, s_cfg.station[i], sizeof ids - strlen(ids) - 1);
-    }
-    snprintf(url, len, "https://aviationweather.gov/api/data/metar?ids=%s&format=json&hours=3", ids);
-}
-
-static void fetch(void)
-{
-    char url[160];
-    build_url(url, sizeof url);
-    int len = net_https_get(url, s_http, HTTP_BUF);
-    if (len < 0) {
-        s_fetch_fail++;
-        return;
-    }
-
-    int n = metar_parse_json(s_http, s_reports, MAX_REPORTS);
-    if (n < 0) {
-        s_fetch_fail++;
-        ESP_LOGW(TAG, "unexpected response: %.80s", s_http);
-        return;
-    }
-    s_fetch_ok++;
-    s_fetch_ok_at = time(NULL);
-    const char *stations[SETTINGS_MAX_STATIONS];
-    int ns = 0;
-    for (int i = 0; i < SETTINGS_MAX_STATIONS; i++)
-        if (s_cfg.station[i][0]) stations[ns++] = s_cfg.station[i];
-
-    const metar_t *m = metar_pick(s_reports, n, stations, ns, time(NULL), METAR_STALE_MIN);
-    if (!m) {
-        ESP_LOGW(TAG, "no reports in the last 3 h for %s", url);
-        return;
-    }
-    /* A newer report from the fallback station never replaces a fresh one from the first. */
-    if (!s_have || m->obs_time != s_cur.obs_time || strcmp(m->icao, s_cur.icao) != 0) {
-        s_cur = *m;
-        s_have = true;
-        s_dirty = true;
-        ESP_LOGI(TAG, "%s %s", metar_category_code(metar_category(&s_cur)), s_cur.raw);
-    }
-}
-
-static void fetch_taf(void)
-{
-    char url[160];
-    build_url(url, sizeof url);
-    char *q = strstr(url, "/metar?");
-    if (!q) return;
-    char ids[64];
-    const char *idp = strstr(url, "ids=");
-    const char *end = idp ? strchr(idp, '&') : NULL;
-    if (!idp || !end) return;
-    snprintf(ids, sizeof ids, "%.*s", (int)(end - idp - 4), idp + 4);
-    snprintf(url, sizeof url, "https://aviationweather.gov/api/data/taf?ids=%s&format=json", ids);
-    if (net_https_get(url, s_http, HTTP_BUF) < 0) return;
-    int n = taf_parse_json(s_http, s_tafs, MAX_TAFS);
-    if (n < 0) {
-        ESP_LOGW(TAG, "unexpected TAF response: %.80s", s_http);
-        return;
-    }
-    s_n_tafs = n;
-    ESP_LOGI(TAG, "%d forecast(s)", n);
-}
-
-static const taf_t *current_taf(time_t now)
-{
-    const char *stations[SETTINGS_MAX_STATIONS];
-    int ns = 0;
-    for (int i = 0; i < SETTINGS_MAX_STATIONS; i++)
-        if (s_cfg.station[i][0]) stations[ns++] = s_cfg.station[i];
-    const taf_t *t = taf_pick(s_tafs, s_n_tafs, stations, ns, now);
-    if (!t) return NULL;
-    static taf_view_t probe;
-    taf_view_build(t, now, &probe);
-    return probe.n ? t : NULL;
-}
-
 /* ----------------------------------------------------------------- render */
-
-static const char *label_for(const char *icao)
-{
-    for (int i = 0; i < SETTINGS_MAX_STATIONS; i++)
-        if (!strcmp(s_cfg.station[i], icao)) return s_cfg.station_label[i];
-    return "";
-}
-
-static ui_pager_t pager_for(int page, bool has_taf, time_t now)
-{
-    ui_pager_t pg = { .pages = has_taf ? 3 : 2, .paused = now < s_paused_until };
-    pg.page = page == PAGE_MAIN ? 0 : page == PAGE_TAF ? 1 : (has_taf ? 2 : 1);
-    return pg;
-}
-
-static void render_extra(int page, time_t now, const taf_t *taf, const char *clock)
-{
-    char d[24], date[48];
-    metar_format_date(now, d, sizeof d);
-    snprintf(date, sizeof date, "%s \xC2\xB7 %s", d, s_cfg.tz_label);
-    ui_pager_t pg = pager_for(page, taf != NULL, now);
-    if (page == PAGE_TAF && taf) {
-        static taf_view_t tv;
-        taf_view_build(taf, now, &tv);
-        char src[80];
-        const char *lbl = label_for(taf->icao);
-        if (!strcmp(taf->icao, s_cfg.home_icao))
-            snprintf(src, sizeof src, "%s (%s)", s_cfg.home_name, taf->icao);
-        else
-            snprintf(src, sizeof src, "%s (%s) for %s", lbl[0] ? lbl : taf->icao, taf->icao, s_cfg.home_name);
-        ui_show_taf(&tv, src, clock, date, pg);
-    } else {
-        sun_view_t sv;
-        sun_view_build(s_cfg.home_lat, s_cfg.home_lon, now, &sv);
-        char place[80];
-        snprintf(place, sizeof place, "%s (%s)", s_cfg.home_name, s_cfg.home_icao);
-        ui_show_sun(&sv, place, clock, date, pg);
-    }
-}
 
 static void render(time_t now)
 {
     char clock[16];
-    metar_format_clock(now, clock, sizeof clock);
+    fmt_clock(now, clock, sizeof clock);
     bool online = net_connected();
+    const char *home = s_cfg.place[0].label;
 
     if (!settings_has_wifi(&s_cfg)) {
-        ui_show_no_wifi(s_cfg.home_icao, net_time_synced() ? clock : "",
-                        "(no network set up yet)", "");
+        ui_show_no_wifi(home, net_time_synced() ? clock : "", "(no network set up yet)", "");
         return;
     }
 
-    if (s_have) {
-        metar_view_t v;
-        metar_view_build(&s_cur, now, s_cfg.tz_label, &v);
-        metar_view_set_home(&v, s_cfg.home_icao, s_cfg.home_name, label_for(s_cur.icao));
-        greeting_build(&s_cur, v.cat, v.stale, s_cfg.pilot, now, v.greeting, sizeof v.greeting);
-        if (!online && v.stale) {
-            char last[64];
-            char obs[16];
-            metar_format_clock(s_cur.obs_time, obs, sizeof obs);
-            snprintf(last, sizeof last, "Last report was %s at %s.", v.cat_code, obs);
-            ui_show_no_wifi(s_cfg.home_icao, clock, s_cfg.wifi_ssid, last);
-            return;
-        }
-        const taf_t *taf = current_taf(now);
-        if (s_page != PAGE_MAIN) {
-            render_extra(s_page, now, taf, clock);
-            return;
-        }
-        ui_main_set_pager(pager_for(PAGE_MAIN, taf != NULL, now));
-        ui_show_main(&v, online);
+    if (s_ready) {
+        char d[24], date[48];
+        fmt_date(now, d, sizeof d);
+        snprintf(date, sizeof date, "%s \xC2\xB7 %s", d, s_cfg.tz_label);
+        const page_def_t *p = &k_pages[s_page];
+        ui_pager_t pg = { .page = s_page, .pages = k_n_pages, .paused = now < s_paused_until };
+        ui_show_placeholder(p->title, p->sub, p->body, clock, date, pg);
+        /* Skeleton rule: a build proves itself by getting online and drawing a screen.
+         * M1 tightens this to "drew live weather". */
         if (!s_marked_valid) {
             esp_ota_mark_app_valid_cancel_rollback();
             s_marked_valid = true;
@@ -239,16 +85,16 @@ static void render(time_t now)
         return;
     }
 
-    char title[48], body[96];
-    snprintf(title, sizeof title, "Getting weather for %s", s_cfg.home_icao);
     if (online) {
-        snprintf(body, sizeof body, "Connected to %s. This takes a few seconds.", s_cfg.wifi_ssid);
-        ui_show_message(title, body);
+        char body[96];
+        snprintf(body, sizeof body, "Connected to %s. Setting the clock\xE2\x80\xA6", s_cfg.wifi_ssid);
+        ui_show_message("Getting ready", body);
     } else if (net_down_seconds() > NO_WIFI_AFTER_S) {
-        ui_show_no_wifi(s_cfg.home_icao, net_time_synced() ? clock : "", s_cfg.wifi_ssid, "");
+        ui_show_no_wifi(home, net_time_synced() ? clock : "", s_cfg.wifi_ssid, "");
     } else {
+        char body[96];
         snprintf(body, sizeof body, "Connecting to %s" "\xE2\x80\xA6", s_cfg.wifi_ssid);
-        ui_show_message(title, body);
+        ui_show_message("Getting ready", body);
     }
 }
 
@@ -267,35 +113,30 @@ static void open_hw_test(void) { s_req_hw_test = true; }
 static void tapped(void) { s_req_tap = true; }
 
 /* Moves to the next screen when its time is up; a tap pauses (or resumes). Only while
- * the weather is showing normally: other states stay on their own screen. */
+ * online: other states stay on their own screen. */
 static void rotate(time_t now)
 {
-    bool normal = s_have && !s_in_setup && !s_in_hw_test &&
-                  (net_connected() || now - s_cur.obs_time <= METAR_STALE_MIN * 60);
+    bool ready = net_connected() && net_time_synced() && !s_in_setup && !s_in_hw_test;
+    if (ready != s_ready) {
+        s_ready = ready;
+        s_page_since = now;
+        s_dirty = true;
+    }
     if (s_req_tap) {
         s_req_tap = false;
         s_paused_until = now < s_paused_until ? 0 : now + PAUSE_S;
         s_page_since = now;
         s_dirty = true;
     }
-    if (!normal) {
-        if (s_page != PAGE_MAIN) {
-            s_page = PAGE_MAIN;
-            s_dirty = true;
-        }
-        return;
-    }
+    if (!s_ready) return;
     if (now < s_paused_until) return;
     if (s_paused_until) { /* pause just ended */
         s_paused_until = 0;
         s_page_since = now;
         s_dirty = true;
     }
-    int show = s_page == PAGE_MAIN ? MAIN_SHOW_S : EXTRA_SHOW_S;
-    if (now - s_page_since < show) return;
-    int next = s_page == PAGE_MAIN ? PAGE_TAF : s_page == PAGE_TAF ? PAGE_SUN : PAGE_MAIN;
-    if (next == PAGE_TAF && !current_taf(now)) next = PAGE_SUN;
-    s_page = next;
+    if (now - s_page_since < k_pages[s_page].show_s) return;
+    s_page = (s_page + 1) % k_n_pages;
     s_page_since = now;
     s_dirty = true;
 }
@@ -320,18 +161,15 @@ static const char *reset_name(esp_reset_reason_t r)
     }
 }
 
-/* "v0.0.7 · up 2d 03:14 (power on)\n123 KB free, low 98 KB\nweather 3 min ago, 412 ok, 2 failed" */
+/* "v0.1.0 · up 2d 03:14 (power on)\n123 KB free, low 98 KB" */
 static void build_info(char *out, size_t len)
 {
     int64_t up = esp_timer_get_time() / 1000000;
-    char ago[24] = "never";
-    if (s_fetch_ok_at) snprintf(ago, sizeof ago, "%ld min ago", (long)((time(NULL) - s_fetch_ok_at) / 60));
-    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n%u KB free, low %u KB\nweather %s\n%u ok, %u failed",
+    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n%u KB free, low %u KB",
              esp_app_get_description()->version, (int)(up / 86400), (int)(up / 3600 % 24),
              (int)(up / 60 % 60), reset_name(esp_reset_reason()),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024), ago,
-             (unsigned)s_fetch_ok, (unsigned)s_fetch_fail);
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024));
 }
 
 static void show_setup_cb(void *arg)
@@ -423,15 +261,15 @@ static void handle_setup(void)
 
 /* ------------------------------------------------------------------- OTA */
 
-/* A new build proves itself by showing weather (render marks it valid). If it was
- * online for 10 min and still couldn't, go back to the previous build. If the
- * network was down, there's no way to judge it, so keep it after 30 min. */
+/* A new build proves itself by drawing a rotating screen while online (render marks it
+ * valid). If it was online for 10 min and still couldn't, go back to the previous
+ * build. If the network was down, there's no way to judge it, so keep it after 30 min. */
 static void check_valid(void)
 {
     if (s_marked_valid) return;
     int64_t up_s = esp_timer_get_time() / 1000000;
     if (s_pending && s_online_s >= PROVE_ONLINE_S) {
-        ESP_LOGE(TAG, "update never showed weather; rolling back");
+        ESP_LOGE(TAG, "update never drew a screen while online; rolling back");
         esp_ota_mark_app_invalid_rollback_and_reboot();
     }
     if (!s_pending || up_s >= PROVE_GIVE_UP_S) {
@@ -482,20 +320,6 @@ static void app_task(void *arg)
         bool synced = net_time_synced();
         bool online = net_connected();
 
-        if (online && synced && !s_in_setup) {
-            long wait = s_have ? FETCH_EVERY_S : RETRY_EVERY_S;
-            /* After a failure retry sooner than the normal 5 min. */
-            if (s_have && now - s_cur.obs_time > 60 * 60) wait = RETRY_EVERY_S;
-            if (!s_last_try || now - s_last_try >= wait) {
-                s_last_try = now;
-                fetch();
-            }
-            if (s_have && (!s_taf_try || now - s_taf_try >= TAF_EVERY_S)) {
-                s_taf_try = now;
-                fetch_taf();
-            }
-        }
-
         struct tm tm;
         localtime_r(&now, &tm);
         if (tm.tm_min != last_minute || online != last_online) {
@@ -504,8 +328,8 @@ static void app_task(void *arg)
             s_dirty = true;
         }
         rotate(now);
-        /* Before the first report, refresh every second so connection status moves. */
-        if (!s_have) s_dirty = true;
+        /* Until rotation starts, refresh every second so connection status moves. */
+        if (!s_ready) s_dirty = true;
 
         if (s_dirty && !s_in_hw_test && !s_in_setup && lvgl_port_lock(100)) {
             s_dirty = false;
@@ -527,12 +351,11 @@ void app_start(void)
     ota_boot();
     s_pending = ota_pending_verify();
     s_ota_minute = (int)(esp_random() % 60);
-    if (s_pending) ESP_LOGW(TAG, "first boot of %s; it must show weather to stay", esp_app_get_description()->version);
+    if (s_pending) ESP_LOGW(TAG, "first boot of %s; it must get online and draw to stay", esp_app_get_description()->version);
     setenv("TZ", s_cfg.tz, 1);
     tzset();
 
     s_http = heap_caps_malloc(HTTP_BUF, MALLOC_CAP_SPIRAM);
-    s_tafs = heap_caps_calloc(MAX_TAFS, sizeof(taf_t), MALLOC_CAP_SPIRAM);
     ui_callbacks_t cb = { .on_open_setup = open_setup, .on_cancel_setup = cancel_setup,
                           .on_hw_test = open_hw_test, .on_tap = tapped };
     ui_init(&cb);

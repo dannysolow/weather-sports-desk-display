@@ -42,14 +42,14 @@ jobs:
           . "$IDF_PATH/export.sh"
           idf.py build
           cd build
-          python -m esptool --chip esp32s3 merge_bin -o metar-desk-display-full.bin @flash_args
+          python -m esptool --chip esp32s3 merge_bin -o weather-sports-desk-display-full.bin @flash_args
 
       - uses: actions/upload-artifact@v4
         with:
           name: firmware
           path: |
-            build/metar-desk-display.bin
-            build/metar-desk-display-full.bin
+            build/weather-sports-desk-display.bin
+            build/weather-sports-desk-display-full.bin
 
       # Releasing: bump version.txt in a PR. When it merges to main and no release
       # exists for that version yet, CI tags the commit and publishes the release.
@@ -79,8 +79,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           prerelease: ${{ steps.ver.outputs.pre == 'true' }}
           files: |
-            build/metar-desk-display.bin
-            build/metar-desk-display-full.bin
+            build/weather-sports-desk-display.bin
+            build/weather-sports-desk-display-full.bin
           body: |
-            **First-time flash:** `metar-desk-display-full.bin` at address `0x0`. Use Chrome or Edge, hold BOOT while plugging into the port marked **USB** (not UART). Steps: docs/flashing.md. This erases saved settings (Wi-Fi, airport, time zone): run phone setup again afterwards.
-            **Update image:** `metar-desk-display.bin`. Displays running v0.0.5 or later download it themselves (on start and daily around 3 AM) and check its SHA-256. Settings are kept.
+            **First-time flash:** `weather-sports-desk-display-full.bin` at address `0x0`. Use Chrome or Edge, hold BOOT while plugging into the port marked **USB** (not UART). Steps: docs/flashing.md. This erases saved settings (Wi-Fi, time zone): run phone setup again afterwards.
+            **Update image:** `weather-sports-desk-display.bin`. Displays download it themselves (on start and daily around 3 AM) and check its SHA-256. Settings are kept.

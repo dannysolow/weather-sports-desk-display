@@ -10,4 +10,4 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/third_party/esp-bsp/components/lcd_touch/esp_lcd_touch_gt911")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(metar-desk-display)
+project(weather-sports-desk-display)

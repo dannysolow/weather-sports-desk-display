@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#define RELEASE_ASSET "metar-desk-display.bin"
+#define RELEASE_ASSET "weather-sports-desk-display.bin"
 
 typedef struct {
     char tag[32];       /* "v0.0.5-m4" */
