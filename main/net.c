@@ -27,6 +27,9 @@ static volatile bool s_want;
 static volatile bool s_paused;
 static volatile int s_last_reason;
 static volatile uint32_t s_disconnects;
+static volatile uint32_t s_https_streak;     /* failures in a row */
+static char s_https_err[48];                 /* "ESP_ERR_HTTP_CONNECT", "HTTP 503" */
+static volatile uint32_t s_drops, s_longest_s; /* lost connections this boot, longest outage */
 static TimerHandle_t s_retry;
 static SemaphoreHandle_t s_http_lock; /* one HTTPS request at a time: TLS needs ~40 KB internal RAM each */
 
@@ -41,7 +44,10 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         if (s_want && !s_paused) esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        if (s_connected) s_down_since_us = esp_timer_get_time();
+        if (s_connected) {
+            s_down_since_us = esp_timer_get_time();
+            s_drops++;
+        }
         s_connected = false;
         wifi_event_sta_disconnected_t *d = data;
         s_last_reason = d->reason;
@@ -49,6 +55,10 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         ESP_LOGW(TAG, "disconnected, reason %d; retrying in %d s", d->reason, RETRY_MS / 1000);
         xTimerStart(s_retry, 0);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        if (s_drops) {
+            uint32_t out = (uint32_t)((esp_timer_get_time() - s_down_since_us) / 1000000);
+            if (out > s_longest_s) s_longest_s = out;
+        }
         s_connected = true;
         ESP_LOGI(TAG, "connected");
     }
@@ -179,6 +189,19 @@ uint32_t net_down_seconds(void)
     return (uint32_t)((esp_timer_get_time() - s_down_since_us) / 1000000);
 }
 
+void net_https_health(uint32_t *streak, const char **last_err)
+{
+    *streak = s_https_streak;
+    *last_err = s_https_err[0] ? s_https_err : "none";
+}
+
+void net_drop_stats(uint32_t *drops, uint32_t *longest_s)
+{
+    *drops = s_drops;
+    uint32_t longest = s_longest_s, now = net_down_seconds();
+    *longest_s = s_drops && now > longest ? now : longest;
+}
+
 bool net_time_synced(void)
 {
     time_t now = time(NULL);
@@ -225,6 +248,8 @@ int net_https_get(const char *url, char *buf, size_t cap)
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     if (!c) {
         if (s_http_lock) xSemaphoreGive(s_http_lock);
+        s_https_streak++;
+        snprintf(s_https_err, sizeof s_https_err, "client init");
         return -1;
     }
     esp_err_t err = esp_http_client_perform(c);
@@ -234,8 +259,16 @@ int net_https_get(const char *url, char *buf, size_t cap)
     if (err != ESP_OK || (status != 200 && status != 204) || sink.overflow) {
         ESP_LOGW(TAG, "GET failed: %s, HTTP %d%s", esp_err_to_name(err), status,
                  sink.overflow ? ", response too big" : "");
+        s_https_streak++;
+        if (sink.overflow) snprintf(s_https_err, sizeof s_https_err, "too big");
+        else if (err != ESP_OK) {
+            const char *n = esp_err_to_name(err);
+            snprintf(s_https_err, sizeof s_https_err, "%s", strncmp(n, "ESP_ERR_", 8) ? n : n + 8);
+        }
+        else snprintf(s_https_err, sizeof s_https_err, "HTTP %d", status);
         return -1;
     }
+    s_https_streak = 0;
     buf[sink.len] = 0;
     return (int)sink.len;
 }

@@ -21,8 +21,8 @@ The build plan, data sources and milestones are in [docs/PLAN.md](docs/PLAN.md).
 | M0 | Skeleton: rename, METAR code removed, 7 placeholder screens rotating, Wi-Fi setup, updates | done (v0.1.0) |
 | M1 | Weather screens (Ellicott City, Parrish) from the National Weather Service; swipe between screens | done (v0.2.0) |
 | M2 | Team schedule screens (Ravens, Orioles, St. Louis CITY SC) | done (v0.3.0) |
-| M3 | Tides + moon screen, garden quote + frost screen | in review (v0.4.0) |
-| M4 | Feed-down and no-Wi-Fi states, 48 h soak | |
+| M3 | Tides + moon screen, garden quote + frost screen | done (v0.4.0; weather fix v0.4.1) |
+| M4 | Feed-down and no-Wi-Fi states, data saved across restarts, soak diagnostics | in review (v0.5.0); 48 h soak next |
 
 ## Screens
 
@@ -35,6 +35,7 @@ Rendered by the simulator (`docs/screens/`) from sample NWS, ESPN, MLB and NOAA 
 | ![St. Louis CITY SC, season over](docs/screens/team_stlcity_season_over.png) | ![Orioles in season](docs/screens/team_orioles_season.png) |
 | ![Tides](docs/screens/tides.png) | ![Garden](docs/screens/garden.png) |
 | ![Stale weather](docs/screens/weather_stale.png) | ![Setup](docs/screens/setup.png) |
+| ![No Wi-Fi, saved forecast](docs/screens/weather_offline.png) | ![Schedule feed down](docs/screens/team_feed_down.png) |
 
 Rotation: Ellicott City 20 s, Parrish 15 s, the rest 12 s each. A tap anywhere (a swipe
 counts as a tap) moves to the next screen, which then gets its full time before the
@@ -55,8 +56,27 @@ the next four games with date, local start time and TV network. "TBD" means the 
 hasn't set the time (NFL flex games, some spring games); "Now" means it has started (no
 live scores, by design). Playoff rounds show in the team colour. With nothing scheduled
 the screen shows the last game and says so. While only spring training is next, the
-Orioles screen counts down to Opening Day. Schedules refresh every 3 hours; after a day
-without a good update the line under the record says when it last worked.
+Orioles screen counts down to Opening Day. Schedules refresh every 3 hours; after 12
+hours without a good update an amber note in the bottom strip says when it last worked.
+
+Offline: when Wi-Fi drops, the screens keep rotating with what the display already has,
+and after a minute an amber note replaces the page dots ("No Wi-Fi since 8:12 PM ·
+showing saved info"). The forecast skips periods that are already over and "Last update"
+turns amber. The last good forecast (saved at most every 3 hours), schedules and tide
+predictions are kept in flash, so they survive a restart. The clock does not survive a
+power cut (the board has no clock battery), so after one the display needs Wi-Fi to set
+the time before it shows anything; until then it shows the no-Wi-Fi screen.
+
+Soak diagnostics (gear screen, left column): version, uptime and reset reason; internal
+RAM free, lowest and largest block, PSRAM lowest (KB); weather and schedule fetch counts; the station each
+place is using; Wi-Fi drops this boot and the longest outage; flash (NVS) entries used; web requests
+failed in a row with the last error.
+
+Memory: on v0.4.1 the board's internal RAM ran out after about a day (low-water 0 KB),
+and from then on every HTTPS request failed while Wi-Fi stayed up, so weather and
+schedules froze. TLS buffers, Wi-Fi/lwIP buffers and any allocation over 2 KB now live
+in the 8 MB PSRAM. The gear screen's memory line shows whether internal RAM still drifts
+down over the soak.
 
 Tides: NOAA high/low predictions for Redfish Point on the Manatee River (station
 8726278, 5 mi from Parrish), fetched every 6 hours for four days from yesterday. The

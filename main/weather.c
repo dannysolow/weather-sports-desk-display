@@ -1,5 +1,6 @@
 #include "weather.h"
 #include "net.h"
+#include "cache.h"
 #include "wx_view.h"
 
 #include <stdio.h>
@@ -17,6 +18,7 @@ static const char *TAG = "weather";
 #define RETRY_S         (2 * 60)
 #define BUF_SIZE        (64 * 1024)   /* a forecast is about 15 KB */
 #define REGRID_AFTER    2             /* forecast failures in a row before re-looking up the grid */
+#define CACHE_EVERY_S   (3 * 3600)    /* forecast to flash at most this often */
 
 typedef struct {
     place_t cfg;
@@ -25,6 +27,7 @@ typedef struct {
     bool have_obs, have_fc;
     time_t obs_due, fc_due;  /* uptime seconds */
     int fc_fails;
+    time_t fc_saved;         /* uptime of the last forecast written to flash */
     int obs_src;             /* 0 station, 1 station2 */
     char obs_note[24];       /* why the fallback, or why nothing: "KSRQ no temp" */
 } place_state_t;
@@ -135,6 +138,12 @@ static void fetch_fc(place_state_t *p)
         return;
     }
     p->fc_fails = 0;
+    if (!p->fc_saved || uptime_s() - p->fc_saved > CACHE_EVERY_S) {
+        char key[16];
+        snprintf(key, sizeof key, "fc%d", (int)(p - s_p));
+        cache_save(key, &f, sizeof f);
+        p->fc_saved = uptime_s();
+    }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     p->fc = f;
     p->have_fc = true;
@@ -169,7 +178,13 @@ void weather_start(const settings_t *cfg)
         ESP_LOGE(TAG, "out of memory");
         return;
     }
-    for (int i = 0; i < SETTINGS_PLACES; i++) s_p[i].cfg = cfg->place[i];
+    for (int i = 0; i < SETTINGS_PLACES; i++) {
+        s_p[i].cfg = cfg->place[i];
+        char key[16];
+        snprintf(key, sizeof key, "fc%d", i);
+        /* Shown until the first fetch; its own age makes it read as old. */
+        s_p[i].have_fc = cache_load(key, &s_p[i].fc, sizeof s_p[i].fc);
+    }
     xTaskCreatePinnedToCore(weather_task, "weather", 8192, NULL, 3, NULL, 0);
 }
 

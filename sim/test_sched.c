@@ -94,7 +94,8 @@ int main(int argc, char **argv)
     /* Stale feed */
     sched_view_build(&s, now - 2 * 86400, now, &v);
     EXPECT(v.stale);
-    EXPECT_STR(v.sub, "Schedule last updated Sun, Dec 13");
+    EXPECT_STR(v.banner, "Schedule not updated since Sun, Dec 13");
+    EXPECT_STR(v.sub, "Last: L 32-33 vs Buccaneers"); /* the rest stays as saved */
 
     /* Playoff game from the team endpoint lands after week 18 with its round. */
     j = load(dir, "espn_nfl_bal_team.json", &len);

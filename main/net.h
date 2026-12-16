@@ -9,6 +9,8 @@ void net_connect(const char *ssid, const char *pass);  /* keeps retrying in the 
 bool net_connected(void);
 uint32_t net_down_seconds(void);                       /* 0 while connected */
 bool net_time_synced(void);
+/* Times the connection was lost this boot, and the longest outage (the current one too). */
+void net_drop_stats(uint32_t *drops, uint32_t *longest_s);
 
 /* While paused the station doesn't retry on its own. Setup pauses it so background
  * reconnects don't move the setup hotspot to another channel. */
@@ -30,4 +32,8 @@ int net_scan(net_ap_t *out, int max);
 
 /* GET url into buf (NUL-terminated). Returns body length, or -1 on any failure
  * (network, TLS, non-200, too big). */
+/* Failed requests in a row and the last failure ("HTTP_CONNECT", "HTTP 503", "too big";
+ * "none"), for the setup screen. */
+void net_https_health(uint32_t *streak, const char **last_err);
+
 int net_https_get(const char *url, char *buf, size_t cap);

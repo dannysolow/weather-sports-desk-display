@@ -25,7 +25,7 @@ typedef struct {
     char outlook[40];     /* "Tonight 31°" or "High 54° · Low 35°" */
     char wind[24];        /* "NW 5 mph", "Calm" */
     char humidity[8];     /* "61%" */
-    char updated[32];     /* "Updated 10:30 PM" / "Last update 10:30 PM" */
+    char updated[48];     /* "Updated 10:30 PM" / "Last update yesterday 10:30 PM" */
     bool stale;           /* updated shown in amber */
     int n_days;
     wx_day_t days[WX_DAYS];

@@ -22,6 +22,7 @@
 #include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "fmt.h"
@@ -32,6 +33,7 @@
 static const char *TAG = "app";
 
 #define NO_WIFI_AFTER_S   20
+#define OFFLINE_BANNER_S  60    /* Wi-Fi down this long while rotating: say so */
 #define HTTP_BUF          (32 * 1024)
 #define SETUP_IDLE_S      (15 * 60) /* close setup if the phone never shows up */
 #define RESTART_AFTER_MS  8000      /* after saving, so the phone can read the result */
@@ -85,6 +87,16 @@ static void render(time_t now)
     }
 
     if (s_ready) {
+        char note[96] = "";
+        uint32_t down = online ? 0 : net_down_seconds();
+        if (down > OFFLINE_BANNER_S) {
+            time_t since = now - (time_t)down;
+            char when[24];
+            if (down < 20 * 3600) fmt_clock(since, when, sizeof when);
+            else fmt_date(since, when, sizeof when);
+            snprintf(note, sizeof note, "No Wi-Fi since %s \xC2\xB7 showing saved info", when);
+        }
+        ui_set_banner(note);
         char d[24], date[48];
         fmt_date(now, d, sizeof d);
         snprintf(date, sizeof date, "%s \xC2\xB7 %s", d, s_cfg.tz_label);
@@ -172,12 +184,23 @@ static void tapped(void)
     wake();
 }
 
+/* Anything to show without Wi-Fi: fetched this boot, or saved before a restart. */
+static bool have_data(void)
+{
+    for (int i = 0; i < SETTINGS_PLACES; i++) {
+        bool ho, hf;
+        if (weather_get(i, NULL, NULL, &ho, &hf)) return true;
+    }
+    return false;
+}
+
 /* Moves to the next screen when its time is up, or at once on a tap; either way the
- * new screen gets its full time. Only while online: other states stay on their own
- * screen. */
+ * new screen gets its full time. Runs once the clock is set, online or with saved
+ * weather to show (then with a banner); other states stay on their own screen. */
 static void rotate(time_t now)
 {
-    bool ready = net_connected() && net_time_synced() && !s_in_setup && !s_in_hw_test;
+    bool ready = net_time_synced() && !s_in_setup && !s_in_hw_test &&
+                 (net_connected() || have_data());
     if (ready != s_ready) {
         s_ready = ready;
         s_page_since = now;
@@ -229,12 +252,29 @@ static void build_info(char *out, size_t len)
     char obs0[48], obs1[48];
     weather_obs_info(0, obs0, sizeof obs0);
     weather_obs_info(1, obs1, sizeof obs1);
-    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n%u KB free, low %u KB\nweather %s, %u ok, %u failed\n%s\n%s\ngames %u ok, %u failed",
+    uint32_t drops, longest, streak;
+    const char *err;
+    net_drop_stats(&drops, &longest);
+    net_https_health(&streak, &err);
+    nvs_stats_t nv = { 0 };
+    nvs_get_stats(NULL, &nv);
+    /* Short lines: the setup screen's left column is about 34 characters wide.
+     * Memory in KB: internal free, lowest, largest block; PSRAM lowest. */
+    snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n"
+             "heap %u low %u big %u \xC2\xB7 psram %u\n"
+             "weather %s, %u ok, %u failed\n%s \xC2\xB7 %s\n"
+             "games %u ok, %u failed\n"
+             "wifi drops %u, max %um \xC2\xB7 nvs %u/%u\n"
+             "%u fails in a row: %s",
              esp_app_get_description()->version, (int)(up / 86400), (int)(up / 3600 % 24),
              (int)(up / 60 % 60), reset_name(esp_reset_reason()),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024), ago,
-             (unsigned)ws.ok, (unsigned)ws.failed, obs0, obs1, (unsigned)gs.ok, (unsigned)gs.failed);
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024), ago,
+             (unsigned)ws.ok, (unsigned)ws.failed, obs0, obs1, (unsigned)gs.ok, (unsigned)gs.failed,
+             (unsigned)drops, (unsigned)((longest + 59) / 60), (unsigned)nv.used_entries,
+             (unsigned)nv.total_entries, (unsigned)streak, err);
 }
 
 static void show_setup_cb(void *arg)
@@ -242,7 +282,7 @@ static void show_setup_cb(void *arg)
     const portal_info_t *p = arg;
     ui_show_setup(p->qr, p->ssid, p->pass, p->url);
     ui_setup_status("");
-    char info[320];
+    char info[448];
     build_info(info, sizeof info);
     ui_setup_info(info);
 }

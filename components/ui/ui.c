@@ -20,6 +20,8 @@
 #define C_ACCENT    0x1D4ED8
 #define C_WET       0x7DD3FC
 #define C_STALE     0xFBBF24
+#define C_BANNER    0x2A2111
+#define C_BANNER_LINE 0x5A4314
 #define C_BUTTON    0x1D4ED8
 
 #define SCR_W 800
@@ -190,8 +192,16 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, bool filled, int h, 
 
 typedef struct {
     lv_obj_t *scr, *title, *sub, *right, *clock, *date;
+    lv_obj_t *banner, *banner_text;
     pager_t pager;
 } frame_t;
+
+static char s_banner[96];
+
+void ui_set_banner(const char *text)
+{
+    snprintf(s_banner, sizeof s_banner, "%s", text ? text : "");
+}
 
 /* Header (title, subtitle, right note) and bottom strip (clock, date, dots, gear). */
 static void frame_build(frame_t *f, const char *title)
@@ -231,6 +241,27 @@ static void frame_build(frame_t *f, const char *title)
     f->date = label(strip, &font_inter_400_14, C_LABEL);
     lv_obj_set_height(spacer(strip), 1);
     pager_build(strip, &f->pager);
+
+    /* Amber note in place of the dots: offline, or a feed that has stopped updating. */
+    f->banner = box(strip);
+    lv_obj_set_size(f->banner, LV_SIZE_CONTENT, 32);
+    lv_obj_set_style_pad_hor(f->banner, 14, 0);
+    lv_obj_set_style_pad_column(f->banner, 8, 0);
+    lv_obj_set_style_radius(f->banner, 16, 0);
+    lv_obj_set_style_bg_color(f->banner, lv_color_hex(C_BANNER), 0);
+    lv_obj_set_style_bg_opa(f->banner, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(f->banner, 1, 0);
+    lv_obj_set_style_border_color(f->banner, lv_color_hex(C_BANNER_LINE), 0);
+    lv_obj_set_flex_flow(f->banner, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(f->banner, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *warn = label(f->banner, &lv_font_montserrat_14, C_STALE);
+    lv_label_set_text(warn, LV_SYMBOL_WARNING);
+    f->banner_text = label(f->banner, &font_inter_400_15, C_STALE);
+    lv_obj_set_height(f->banner_text, lv_font_get_line_height(&font_inter_400_15));
+    lv_obj_set_style_max_width(f->banner_text, 440, 0);
+    lv_label_set_long_mode(f->banner_text, LV_LABEL_LONG_DOT);
+    lv_obj_add_flag(f->banner, LV_OBJ_FLAG_HIDDEN);
+
     lv_obj_set_height(spacer(strip), 1);
 
     lv_obj_t *gear = lv_button_create(strip);
@@ -246,6 +277,20 @@ static void frame_build(frame_t *f, const char *title)
     lv_obj_center(gl);
 }
 
+/* The screen's own note shows only when there is no device-wide one (offline). */
+static void frame_set_banner(frame_t *f, ui_pager_t pg, const char *own)
+{
+    const char *text = s_banner[0] ? s_banner : own && own[0] ? own : NULL;
+    if (text) {
+        set_text(f->banner_text, text);
+        lv_obj_remove_flag(f->banner, LV_OBJ_FLAG_HIDDEN);
+        pg.pages = 0;
+    } else {
+        lv_obj_add_flag(f->banner, LV_OBJ_FLAG_HIDDEN);
+    }
+    pager_set(&f->pager, pg);
+}
+
 static void frame_set(frame_t *f, const char *sub, const char *right, const char *clock,
                       const char *date, ui_pager_t pg)
 {
@@ -253,7 +298,7 @@ static void frame_set(frame_t *f, const char *sub, const char *right, const char
     set_text(f->right, right ? right : "");
     set_text(f->clock, clock ? clock : "");
     set_text(f->date, date ? date : "");
-    pager_set(&f->pager, pg);
+    frame_set_banner(f, pg, NULL);
 }
 
 /* Stand-in for a content screen that isn't built yet: the shared frame with a
@@ -637,6 +682,7 @@ void ui_show_team(const sched_view_t *v, ui_team_t team, const char *clock, cons
     lv_obj_set_style_text_color(T.sub, lv_color_hex(ink), 0);
     set_text(T.name, k_teams[team].name);
     frame_set(&T.f, NULL, NULL, clock, date, pg);
+    frame_set_banner(&T.f, pg, v->have && v->stale ? v->banner : NULL);
 
     show(T.loading, !v->have);
     show(T.rows, v->have);

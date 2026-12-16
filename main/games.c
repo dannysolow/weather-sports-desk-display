@@ -1,5 +1,6 @@
 #include "games.h"
 #include "net.h"
+#include "cache.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +41,11 @@ typedef struct {
 } team_state_t;
 
 static team_state_t *s_t;  /* PSRAM */
+
+typedef struct {
+    sched_t s;
+    time_t updated;
+} saved_t;
 static sched_t *s_scratch;
 static SemaphoreHandle_t s_lock;
 static volatile bool s_paused;
@@ -104,7 +110,11 @@ static bool fetch(int i)
     s_t[i].have = true;
     s_t[i].updated = time(NULL);
     s_seq++;
+    saved_t sv = { s_t[i].s, s_t[i].updated };
     xSemaphoreGive(s_lock);
+    char key[16];
+    snprintf(key, sizeof key, "sc%d", i);
+    cache_save(key, &sv, sizeof sv);
     ESP_LOGI(TAG, "%s: %d upcoming, record %s", k_teams[i].id, s->n, s->record[0] ? s->record : "-");
     return true;
 }
@@ -139,6 +149,16 @@ void games_start(void)
     if (!s_lock || !s_t || !s_scratch || !s_buf) {
         ESP_LOGE(TAG, "out of memory");
         return;
+    }
+    for (int i = 0; i < GAMES_TEAMS; i++) {
+        static saved_t sv;
+        char key[16];
+        snprintf(key, sizeof key, "sc%d", i);
+        if (cache_load(key, &sv, sizeof sv)) {
+            s_t[i].s = sv.s;
+            s_t[i].updated = sv.updated;
+            s_t[i].have = true;
+        }
     }
     xTaskCreatePinnedToCore(games_task, "games", 8192, NULL, 3, NULL, 0);
 }
