@@ -54,6 +54,12 @@ typedef struct {
  * time is the time of the temperature reading). */
 #define WX_OBS_MERGE_S (90 * 60)
 bool wx_parse_obs(const char *json, wx_obs_t *out);
+
+/* aviationweather.gov /api/data/metar?ids=A,B&format=json: the newest report for icao
+ * that has a temperature. Humidity from temperature and dew point, wind knots to mph,
+ * "VRB" to -1. Text and icon only for weather (rain, fog...) and broken/overcast cloud;
+ * otherwise empty, so the screen uses the forecast's. */
+bool wx_parse_metar(const char *json, const char *icao, wx_obs_t *out);
 bool wx_parse_forecast(const char *json, wx_forecast_t *out);
 
 /* GET /points/{lat},{lon}: "LWX/103,89" into grid. */

@@ -199,6 +199,94 @@ bool wx_parse_forecast(const char *json, wx_forecast_t *out)
     return out->n > 0;
 }
 
+/* ------------------------------------------------------------- METAR (AWC) */
+
+static double num(const cJSON *o, const char *key, bool *ok)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    *ok = cJSON_IsNumber(v);
+    return *ok ? v->valuedouble : 0;
+}
+
+/* Weather words first ("-RA BR" -> Light Rain), then cloud cover. Clear and few/scattered
+ * clouds are left to the forecast, which knows day from night. */
+static void metar_text(const cJSON *m, wx_obs_t *out)
+{
+    const char *wx = str(m, "wxString");
+    if (wx && wx[0]) {
+        static const struct { const char *code, *text; wx_icon_t icon; } k[] = {
+            { "TS", "Thunderstorm", WX_ICON_STORM }, { "FZRA", "Freezing Rain", WX_ICON_RAIN },
+            { "SN", "Snow", WX_ICON_SNOW },          { "PL", "Sleet", WX_ICON_SNOW },
+            { "RA", "Rain", WX_ICON_RAIN },          { "DZ", "Drizzle", WX_ICON_RAIN },
+            { "FG", "Fog", WX_ICON_FOG },            { "BR", "Mist", WX_ICON_FOG },
+            { "HZ", "Haze", WX_ICON_FOG },
+        };
+        for (size_t i = 0; i < sizeof k / sizeof k[0]; i++) {
+            if (!strstr(wx, k[i].code)) continue;
+            bool light = wx[0] == '-', heavy = wx[0] == '+';
+            snprintf(out->text, sizeof out->text, "%s%s", light ? "Light " : heavy ? "Heavy " : "", k[i].text);
+            out->icon = k[i].icon;
+            return;
+        }
+    }
+    const char *cover = str(m, "cover");
+    if (!cover) return;
+    if (!strcmp(cover, "BKN")) {
+        snprintf(out->text, sizeof out->text, "Mostly Cloudy");
+        out->icon = WX_ICON_CLOUD;
+    } else if (!strcmp(cover, "OVC") || !strcmp(cover, "OVX")) {
+        snprintf(out->text, sizeof out->text, "Cloudy");
+        out->icon = WX_ICON_CLOUD;
+    }
+}
+
+bool wx_parse_metar(const char *json, const char *icao, wx_obs_t *out)
+{
+    memset(out, 0, sizeof *out);
+    out->wind_dir = -1;
+    cJSON *root = cJSON_Parse(json);
+    if (!root) return false;
+    if (!cJSON_IsArray(root)) {
+        cJSON_Delete(root);
+        return false;
+    }
+    /* Newest report for the station that has a temperature. */
+    const cJSON *m, *best = NULL;
+    double best_t = 0;
+    cJSON_ArrayForEach(m, root) {
+        const char *id = str(m, "icaoId");
+        bool ok_t, ok_c;
+        double t = num(m, "obsTime", &ok_t);
+        num(m, "temp", &ok_c);
+        if (!id || strcmp(id, icao) || !ok_t || !ok_c || t <= best_t) continue;
+        best = m;
+        best_t = t;
+    }
+    if (best) {
+        bool ok;
+        double c = num(best, "temp", &ok);
+        out->time = (time_t)best_t;
+        out->has_temp = true;
+        out->temp_f = (float)(c * 9.0 / 5.0 + 32.0);
+        double d = num(best, "dewp", &ok);
+        if (ok) { /* Magnus formula */
+            double rh = 100.0 * exp(17.625 * d / (243.04 + d)) / exp(17.625 * c / (243.04 + c));
+            out->has_humidity = true;
+            out->humidity = (int)lround(rh > 100 ? 100 : rh);
+        }
+        double kt = num(best, "wspd", &ok);
+        if (ok) {
+            out->has_wind = true;
+            out->wind_mph = (float)(kt * 1.15078);
+            double dir = num(best, "wdir", &ok); /* "VRB" is a string */
+            out->wind_dir = ok && kt > 0 ? (int)lround(dir) % 360 : -1;
+        }
+        metar_text(best, out);
+    }
+    cJSON_Delete(root);
+    return out->time != 0;
+}
+
 bool wx_parse_points(const char *json, char *grid, int len)
 {
     cJSON *root = cJSON_Parse(json);
