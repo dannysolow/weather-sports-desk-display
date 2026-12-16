@@ -22,6 +22,7 @@
 #include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_attr.h"
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -34,6 +35,14 @@ static const char *TAG = "app";
 
 #define NO_WIFI_AFTER_S   20
 #define OFFLINE_BANNER_S  60    /* Wi-Fi down this long while rotating: say so */
+#define HEAL_AFTER_S      (30 * 60) /* Wi-Fi up, every request failing this long: restart */
+#define HEAL_MIN_FAILS    10
+#define HEAL_LOW_HEAP     (8 * 1024) /* internal RAM this low: restart */
+
+/* Survives esp_restart (not a power cut): self-heal restarts in a row, so an internet
+ * outage behind a working router backs off to 1, 2, 4 hours between restarts. */
+static RTC_NOINIT_ATTR uint32_t s_heals;
+static RTC_NOINIT_ATTR uint32_t s_heals_magic;
 #define HTTP_BUF          (32 * 1024)
 #define SETUP_IDLE_S      (15 * 60) /* close setup if the phone never shows up */
 #define RESTART_AFTER_MS  8000      /* after saving, so the phone can read the result */
@@ -252,24 +261,29 @@ static void build_info(char *out, size_t len)
     char obs0[48], obs1[48];
     weather_obs_info(0, obs0, sizeof obs0);
     weather_obs_info(1, obs1, sizeof obs1);
-    uint32_t drops, longest;
+    uint32_t drops, longest, streak, since_ok;
+    const char *err;
     net_drop_stats(&drops, &longest);
+    net_https_health(&streak, &since_ok, &err);
     nvs_stats_t nv = { 0 };
     nvs_get_stats(NULL, &nv);
-    /* Six short lines: the setup screen's left column is about 34 characters wide. */
+    /* Short lines: the setup screen's left column is about 34 characters wide.
+     * Memory in KB: internal free, lowest, largest block; PSRAM lowest. */
     snprintf(out, len, "v%s \xC2\xB7 up %dd %02d:%02d (%s)\n"
-             "heap %u low %u \xC2\xB7 psram low %u KB\n"
+             "heap %u low %u big %u \xC2\xB7 psram %u\n"
              "weather %s, %u ok, %u failed\n%s \xC2\xB7 %s\n"
              "games %u ok, %u failed\n"
-             "wifi drops %u, max %um \xC2\xB7 nvs %u/%u",
+             "wifi drops %u, max %um \xC2\xB7 nvs %u/%u\n"
+             "fails %u %s \xC2\xB7 heal %u",
              esp_app_get_description()->version, (int)(up / 86400), (int)(up / 3600 % 24),
              (int)(up / 60 % 60), reset_name(esp_reset_reason()),
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM) / 1024), ago,
              (unsigned)ws.ok, (unsigned)ws.failed, obs0, obs1, (unsigned)gs.ok, (unsigned)gs.failed,
              (unsigned)drops, (unsigned)((longest + 59) / 60), (unsigned)nv.used_entries,
-             (unsigned)nv.total_entries);
+             (unsigned)nv.total_entries, (unsigned)streak, err, (unsigned)s_heals);
 }
 
 static void show_setup_cb(void *arg)
@@ -409,6 +423,26 @@ static void maybe_update(const struct tm *tm, bool can)
 
 /* ------------------------------------------------------------------ loop */
 
+/* Restarts when the board can no longer fetch anything but Wi-Fi is up (what internal
+ * RAM running out looked like), or internal RAM is nearly gone. The clock survives a
+ * restart and saved data is shown at once, so on the screen it is a few seconds. */
+static void self_heal(void)
+{
+    if (s_in_setup || s_in_hw_test) return;
+    uint32_t streak, since_ok;
+    const char *err;
+    net_https_health(&streak, &since_ok, &err);
+    if (streak == 0 && s_heals) s_heals = 0;
+    size_t heap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    uint32_t wait = HEAL_AFTER_S << (s_heals < 3 ? s_heals : 3);
+    bool stuck = net_connected() && streak >= HEAL_MIN_FAILS && since_ok > wait;
+    if (!stuck && heap >= HEAL_LOW_HEAP) return;
+    ESP_LOGE(TAG, "self-heal restart: %u failed in a row, last ok %u s ago (%s), %u bytes internal free",
+             (unsigned)streak, (unsigned)since_ok, err, (unsigned)heap);
+    if (stuck) s_heals++;
+    esp_restart();
+}
+
 static void app_task(void *arg)
 {
     (void)arg;
@@ -460,6 +494,7 @@ static void app_task(void *arg)
         if (online && !s_in_setup) s_online_s += (uint32_t)(up_s - last_tick_s);
         last_tick_s = up_s;
         check_valid();
+        self_heal();
         maybe_update(&tm, online && synced);
 
         /* Sleep until the next second, or until a tap wakes us. */
@@ -469,6 +504,10 @@ static void app_task(void *arg)
 
 void app_start(void)
 {
+    if (s_heals_magic != 0x48454131u || esp_reset_reason() == ESP_RST_POWERON) {
+        s_heals_magic = 0x48454131u;
+        s_heals = 0;
+    }
     settings_load(&s_cfg);
     ota_boot();
     s_pending = ota_pending_verify();

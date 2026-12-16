@@ -55,10 +55,9 @@ static bool get(const char *url)
     return n >= 0;
 }
 
-/* Current conditions come from aviationweather.gov METARs: one request for both of a
- * place's stations. api.weather.gov's observation feed has stalled for hours at a time
- * (Dec 15 and 16: every station's latest observation stuck at noon while the stations
- * kept reporting), so it is only the fallback when the METAR request itself fails.
+/* Current conditions come from aviationweather.gov METARs: one small request (a few KB)
+ * for both of a place's stations, instead of up to two ~30 KB NWS observation lists.
+ * api.weather.gov observations are the fallback when the METAR request fails.
  * Good = a temperature under 2 hours old. */
 static bool parse_station(bool metar, const char *station, wx_obs_t *o, bool *good, char *why, size_t why_len)
 {

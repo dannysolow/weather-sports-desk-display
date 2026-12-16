@@ -32,4 +32,8 @@ int net_scan(net_ap_t *out, int max);
 
 /* GET url into buf (NUL-terminated). Returns body length, or -1 on any failure
  * (network, TLS, non-200, too big). */
+/* Failed requests in a row, seconds since the last good one (since boot if none), and
+ * the last failure ("ESP_ERR_HTTP_CONNECT", "HTTP 503", "too big"; "none"). */
+void net_https_health(uint32_t *streak, uint32_t *since_ok_s, const char **last_err);
+
 int net_https_get(const char *url, char *buf, size_t cap);
