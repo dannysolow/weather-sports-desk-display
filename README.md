@@ -41,15 +41,13 @@ Rotation: Ellicott City 20 s, Parrish 15 s, the rest 12 s each. A tap anywhere (
 counts as a tap) moves to the next screen, which then gets its full time before the
 rotation carries on. The gear opens phone setup.
 
-Weather: the big number is the latest report from the nearby airport (BWI, SRQ),
-refreshed every 10 minutes from aviationweather.gov (the same METARs pilots use; one
-small request covers both of a place's stations, and humidity is worked out from
-temperature and dew point). The NWS observation API is the fallback if that request
-fails. If the station has no temperature from the last 2 hours, the display uses a
-fallback station (Baltimore Inner Harbor, Tampa airport) and says so in the subtitle;
-with neither, it shows `--` and "Last update" turns amber. The setup screen (gear) shows
-which station each place is using, how old its reading is, and why when it isn't the
-first choice. The outlook line and the four day tiles come from the NWS
+Weather: the big number is the latest observation from the nearby airport (BWI, SRQ),
+refreshed every 10 minutes. The display reads the station's last six reports and takes
+each value from the newest report that has it, since the very latest is often a special
+report with empty fields. If the station has no temperature from the last 2 hours, it
+uses a fallback station (Baltimore Inner Harbor, Tampa airport) and says so in the
+subtitle; with neither, it shows `--` and "Last update" turns amber. The setup screen
+(gear) shows which station each place is using and how old its reading is. The outlook line and the four day tiles come from the NWS
 7-day forecast (every 30 minutes). A tile's rain chance is the higher of the day and the
 night after it, in blue from 50%.
 
@@ -72,15 +70,13 @@ the time before it shows anything; until then it shows the no-Wi-Fi screen.
 Soak diagnostics (gear screen, left column): version, uptime and reset reason; internal
 RAM free, lowest and largest block, PSRAM lowest (KB); weather and schedule fetch counts; the station each
 place is using; Wi-Fi drops this boot and the longest outage; flash (NVS) entries used; web requests
-failed in a row with the last error, and self-heal restarts.
+failed in a row with the last error.
 
-Memory and self-heal: on v0.4.1 the board's internal RAM ran out after about a day
-(low-water 0 KB), and from then on every HTTPS request failed while Wi-Fi stayed up, so
-weather and schedules froze. TLS buffers, Wi-Fi/lwIP buffers and any allocation over 2 KB
-now live in the 8 MB PSRAM. As a backstop the display restarts itself when Wi-Fi is up
-but every request has failed for 30 minutes (then 1, 2 and 4 hours apart if that keeps
-happening, as in an internet outage behind a working router), or when internal RAM
-drops under 8 KB. The clock and saved data survive the restart.
+Memory: on v0.4.1 the board's internal RAM ran out after about a day (low-water 0 KB),
+and from then on every HTTPS request failed while Wi-Fi stayed up, so weather and
+schedules froze. TLS buffers, Wi-Fi/lwIP buffers and any allocation over 2 KB now live
+in the 8 MB PSRAM. The gear screen's memory line shows whether internal RAM still drifts
+down over the soak.
 
 Tides: NOAA high/low predictions for Redfish Point on the Manatee River (station
 8726278, 5 mi from Parrish), fetched every 6 hours for four days from yesterday. The

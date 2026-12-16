@@ -27,7 +27,6 @@ static volatile bool s_want;
 static volatile bool s_paused;
 static volatile int s_last_reason;
 static volatile uint32_t s_disconnects;
-static volatile int64_t s_https_ok_us;      /* last successful request (boot if none) */
 static volatile uint32_t s_https_streak;     /* failures in a row */
 static char s_https_err[48];                 /* "ESP_ERR_HTTP_CONNECT", "HTTP 503" */
 static volatile uint32_t s_drops, s_longest_s; /* lost connections this boot, longest outage */
@@ -190,10 +189,9 @@ uint32_t net_down_seconds(void)
     return (uint32_t)((esp_timer_get_time() - s_down_since_us) / 1000000);
 }
 
-void net_https_health(uint32_t *streak, uint32_t *since_ok_s, const char **last_err)
+void net_https_health(uint32_t *streak, const char **last_err)
 {
     *streak = s_https_streak;
-    *since_ok_s = (uint32_t)((esp_timer_get_time() - s_https_ok_us) / 1000000);
     *last_err = s_https_err[0] ? s_https_err : "none";
 }
 
@@ -270,7 +268,6 @@ int net_https_get(const char *url, char *buf, size_t cap)
         else snprintf(s_https_err, sizeof s_https_err, "HTTP %d", status);
         return -1;
     }
-    s_https_ok_us = esp_timer_get_time();
     s_https_streak = 0;
     buf[sink.len] = 0;
     return (int)sink.len;

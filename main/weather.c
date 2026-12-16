@@ -29,7 +29,7 @@ typedef struct {
     int fc_fails;
     time_t fc_saved;         /* uptime of the last forecast written to flash */
     int obs_src;             /* 0 station, 1 station2 */
-    char obs_note[32];       /* why the fallback, or why nothing: "KSRQ no temp" */
+    char obs_note[24];       /* why the fallback, or why nothing: "KSRQ no temp" */
 } place_state_t;
 
 static place_state_t *s_p;    /* PSRAM, SETTINGS_PLACES */
@@ -55,16 +55,19 @@ static bool get(const char *url)
     return n >= 0;
 }
 
-/* Current conditions come from aviationweather.gov METARs: one small request (a few KB)
- * for both of a place's stations, instead of up to two ~30 KB NWS observation lists.
- * api.weather.gov observations are the fallback when the METAR request fails.
- * Good = a temperature under 2 hours old. */
-static bool parse_station(bool metar, const char *station, wx_obs_t *o, bool *good, char *why, size_t why_len)
+/* Recent reports (not just /latest, which is often a special report with empty
+ * fields), merged field by field. Good = a temperature under 2 hours old. */
+static bool get_obs(const char *station, wx_obs_t *o, bool *good, char *why, size_t why_len)
 {
+    char url[128];
+    snprintf(url, sizeof url, "https://api.weather.gov/stations/%s/observations?limit=6", station);
     *good = false;
-    bool ok = metar ? wx_parse_metar(s_buf, station, o) : wx_parse_obs(s_buf, o);
-    if (!ok) {
-        snprintf(why, why_len, "%s none", station);
+    if (!get(url)) {
+        snprintf(why, why_len, "%s failed", station);
+        return false;
+    }
+    if (!wx_parse_obs(s_buf, o)) {
+        snprintf(why, why_len, "%s empty", station);
         return false;
     }
     if (!o->has_temp) snprintf(why, why_len, "%s no temp", station);
@@ -76,40 +79,23 @@ static bool parse_station(bool metar, const char *station, wx_obs_t *o, bool *go
 static void fetch_obs(place_state_t *p)
 {
     static wx_obs_t a, b;
-    char url[160], why[24] = "", why2[24] = "";
-    bool good_a = false, good_b = false, ok_a = false, ok_b = false;
-    const char *s2 = p->cfg.station2;
-    snprintf(url, sizeof url, "https://aviationweather.gov/api/data/metar?ids=%s%s%s&format=json&hours=3",
-             p->cfg.station, s2[0] ? "," : "", s2);
-    bool metar = get(url);
-    if (metar) {
-        ok_a = parse_station(true, p->cfg.station, &a, &good_a, why, sizeof why);
-        if (!good_a && s2[0]) ok_b = parse_station(true, s2, &b, &good_b, why2, sizeof why2);
-    } else {
-        snprintf(url, sizeof url, "https://api.weather.gov/stations/%s/observations?limit=6", p->cfg.station);
-        if (get(url)) ok_a = parse_station(false, p->cfg.station, &a, &good_a, why, sizeof why);
-        else snprintf(why, sizeof why, "%s failed", p->cfg.station);
-        if (!good_a && s2[0]) {
-            snprintf(url, sizeof url, "https://api.weather.gov/stations/%s/observations?limit=6", s2);
-            if (get(url)) ok_b = parse_station(false, s2, &b, &good_b, why2, sizeof why2);
-            else snprintf(why2, sizeof why2, "%s failed", s2);
-        }
-    }
+    char why[24] = "", why2[24] = "";
+    bool good_a, good_b = false;
+    bool ok_a = get_obs(p->cfg.station, &a, &good_a, why, sizeof why);
+    bool ok_b = false;
+    if (!good_a && p->cfg.station2[0]) ok_b = get_obs(p->cfg.station2, &b, &good_b, why2, sizeof why2);
 
     const wx_obs_t *use = NULL;
     int src = 0;
     if (good_a) use = &a;
     else if (good_b) { use = &b; src = 1; }
-    else if (ok_a && (!ok_b || a.time >= b.time)) use = &a;
+    else if (ok_a) use = &a;
     else if (ok_b) { use = &b; src = 1; }
 
-    /* Keep what we have if this round found nothing newer. */
-    bool newer = use && (!p->have_obs || use->time >= p->obs.time || good_a || good_b);
-    p->obs_due = uptime_s() + (good_a || good_b ? OBS_EVERY_S : RETRY_S);
+    p->obs_due = uptime_s() + (use ? OBS_EVERY_S : RETRY_S);
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    snprintf(p->obs_note, sizeof p->obs_note, "%s%s%s", good_a ? "" : why,
-             !good_a && !metar ? ", " : "", metar ? "" : "nws");
-    if (newer) {
+    snprintf(p->obs_note, sizeof p->obs_note, "%s", good_a ? "" : why);
+    if (use) {
         p->obs = *use;
         p->have_obs = true;
         p->obs_src = src;
@@ -120,8 +106,8 @@ static void fetch_obs(place_state_t *p)
         ESP_LOGW(TAG, "%s: no observation (%s%s%s)", p->cfg.label, why, why2[0] ? ", " : "", why2);
         return;
     }
-    ESP_LOGI(TAG, "%s: %s %.0f F, %s%s%s", p->cfg.label, src ? s2 : p->cfg.station,
-             use->has_temp ? use->temp_f : -999.0f, metar ? "metar" : "nws", why[0] ? " after " : "", why);
+    ESP_LOGI(TAG, "%s: %s, %.0f F%s%s", src ? p->cfg.station2 : p->cfg.station, use->text,
+             use->has_temp ? use->temp_f : -999.0f, why[0] ? " after " : "", why);
 }
 
 /* The forecast grid for a place can change when NWS redraws its offices' areas. */
@@ -236,7 +222,7 @@ void weather_obs_info(int place, char *out, size_t len)
     if (!p->have_obs) snprintf(out, len, "%s none", p->cfg.station);
     else if (!p->obs.has_temp) snprintf(out, len, "%s no temp", stn);
     else snprintf(out, len, "%s %ldm", stn, (long)((time(NULL) - p->obs.time) / 60));
-    if (p->obs_note[0])
+    if (p->obs_note[0] && p->obs_src)
         snprintf(out + strlen(out), len - strlen(out), " (%s)", p->obs_note);
     xSemaphoreGive(s_lock);
 }

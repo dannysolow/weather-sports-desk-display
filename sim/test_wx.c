@@ -157,30 +157,6 @@ int main(int argc, char **argv)
         EXPECT(!wx_parse_obs("{\"type\":\"FeatureCollection\",\"features\":[]}", &none));
     }
 
-    /* aviationweather.gov METAR (real response, Dec 16): newest report per station */
-    {
-        const char *j = load(dir, "awc_metar_kbwi_kdmh.json");
-        wx_obs_t m;
-        EXPECT(wx_parse_metar(j, "KBWI", &m));
-        EXPECT(m.time == 1797458040);
-        EXPECT(m.has_temp && m.temp_f > 39.8f && m.temp_f < 40.0f);
-        EXPECT(m.has_humidity && m.humidity == 46);
-        EXPECT(m.has_wind && m.wind_dir == 270 && m.wind_mph > 20.5f && m.wind_mph < 21.0f);
-        EXPECT_STR(m.text, "");                 /* FEW: the forecast's words */
-        EXPECT(wx_parse_metar(j, "KDMH", &m));  /* AUTO station without wind */
-        EXPECT(m.time == 1797457980 && m.has_temp && !m.has_wind);
-        EXPECT(!wx_parse_metar(j, "KSRQ", &m));
-        EXPECT(!wx_parse_metar("[]", "KBWI", &m));
-        EXPECT(wx_parse_metar("[{\"icaoId\":\"KSRQ\",\"obsTime\":1797458040,\"temp\":20,\"dewp\":19,"
-                              "\"wdir\":\"VRB\",\"wspd\":3,\"wxString\":\"-RA BR\",\"cover\":\"OVC\"}]", "KSRQ", &m));
-        EXPECT(m.wind_dir == -1 && m.has_wind);
-        EXPECT_STR(m.text, "Light Rain");
-        EXPECT(m.icon == WX_ICON_RAIN);
-        wx_view_build(&m, &fc, 1797458040 + 600, &v);
-        EXPECT_STR(v.wind, "3 mph");
-        EXPECT_STR(v.cond, "Light Rain");
-    }
-
     /* negative temperature, forecast only */
     obs.temp_f = -3.4f;
     wx_view_build(&obs, NULL, NOW, &v);
