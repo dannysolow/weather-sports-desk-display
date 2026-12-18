@@ -46,7 +46,7 @@ target_link_libraries(garden PUBLIC core wx)
 target_compile_options(garden PRIVATE -Wall -Wextra -Werror)
 
 file(GLOB UI_FONTS ${ROOT}/components/ui/fonts/*.c)
-add_library(ui STATIC ${ROOT}/components/ui/ui.c ${ROOT}/components/ui/icons/wx_icons.c ${ROOT}/components/ui/icons/team_logos.c ${ROOT}/components/ui/icons/moon_icons.c ${UI_FONTS})
+add_library(ui STATIC ${ROOT}/components/ui/ui.c ${ROOT}/components/ui/splash_img.c ${ROOT}/components/ui/icons/wx_icons.c ${ROOT}/components/ui/icons/team_logos.c ${ROOT}/components/ui/icons/moon_icons.c ${UI_FONTS})
 target_include_directories(ui PUBLIC ${ROOT}/components/ui/include ${ROOT}/components/ui/icons)
 target_link_libraries(ui PUBLIC lvgl wx sched tide garden)
 set_source_files_properties(${ROOT}/components/ui/ui.c PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror;-Wno-unused-parameter")

@@ -1233,6 +1233,45 @@ void ui_show_setup(const char *qr_payload, const char *ap_ssid, const char *ap_p
     if (lv_screen_active() != S.scr) lv_screen_load(S.scr);
 }
 
+/* ------------------------------------------------------------- welcome splash */
+
+extern const lv_image_dsc_t splash_img; /* splash_img.c, from tools/gen_splash.py */
+
+static lv_obj_t *s_splash;
+
+void ui_show_splash(void)
+{
+    if (!s_splash) {
+        s_splash = make_screen();
+        lv_obj_add_flag(s_splash, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(s_splash, clicked_screen, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *img = lv_image_create(s_splash);
+        lv_image_set_src(img, &splash_img);
+        lv_obj_set_pos(img, 0, 0);
+        lv_obj_remove_flag(img, LV_OBJ_FLAG_CLICKABLE);
+
+        lv_obj_t *l = label(s_splash, &font_inter_600_28, 0xFDE68A);
+        lv_obj_set_pos(l, 48, 52);
+        lv_label_set_text(l, "Welcome to your personal dashboard,");
+        l = label(s_splash, &font_inter_700_72, C_VALUE);
+        lv_obj_set_pos(l, 44, 88);
+        lv_label_set_text(l, "Grandpa Ken.");
+        l = label(s_splash, &font_inter_600_26, C_SUB);
+        lv_obj_set_pos(l, 48, 184);
+        lv_label_set_text(l, "Your one stop shop for all the things you always ask.");
+
+        /* The three teams on the dark ground along the bottom. */
+        static const lv_image_dsc_t *const logos[] = { &logo_ravens, &logo_orioles, &logo_stlcity };
+        for (int i = 0; i < 3; i++) {
+            lv_obj_t *lg = lv_image_create(s_splash);
+            lv_image_set_src(lg, logos[i]);
+            lv_obj_set_pos(lg, 44 + i * 76, 406);
+            lv_obj_remove_flag(lg, LV_OBJ_FLAG_CLICKABLE);
+        }
+    }
+    if (lv_screen_active() != s_splash) lv_screen_load(s_splash);
+}
+
 /* ------------------------------------------------------------ message screen */
 
 static struct {
