@@ -36,6 +36,10 @@ Rendered by the simulator (`docs/screens/`) from sample NWS, ESPN, MLB and NOAA 
 | ![Tides](docs/screens/tides.png) | ![Garden](docs/screens/garden.png) |
 | ![Stale weather](docs/screens/weather_stale.png) | ![Setup](docs/screens/setup.png) |
 | ![No Wi-Fi, saved forecast](docs/screens/weather_offline.png) | ![Schedule feed down](docs/screens/team_feed_down.png) |
+| ![Welcome at power-up](docs/screens/splash.png) | |
+
+At power-up a welcome picture for Grandpa Ken shows for 10 s (or until a tap) while
+Wi-Fi and the first data load behind it; it is not part of the rotation.
 
 Rotation: Ellicott City 20 s, Parrish 15 s, the rest 12 s each. A tap anywhere (a swipe
 counts as a tap) moves to the next screen, which then gets its full time before the

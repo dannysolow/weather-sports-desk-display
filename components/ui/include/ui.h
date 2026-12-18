@@ -62,5 +62,9 @@ void ui_setup_status(const char *text);
 /* Small diagnostics under the QR code (version, uptime, memory, last fetch). */
 void ui_setup_info(const char *text);
 
+/* Welcome picture for Grandpa Ken, shown for a few seconds at power-up. A tap calls
+ * on_tap. */
+void ui_show_splash(void);
+
 /* Plain centred message, e.g. first boot "Getting the forecast". */
 void ui_show_message(const char *title, const char *body);

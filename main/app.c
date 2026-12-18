@@ -41,11 +41,13 @@ static const char *TAG = "app";
 #define OTA_HOUR          3         /* daily check, local time, random minute */
 #define PROVE_ONLINE_S    (10 * 60) /* an update that can't show live weather in this long rolls back */
 #define PROVE_GIVE_UP_S   (30 * 60) /* ...unless the network was down: then keep it */
+#define SPLASH_S          10        /* welcome picture at power-up; a tap skips it */
 
 static settings_t s_cfg;
 static volatile bool s_dirty = true;
 static volatile bool s_in_hw_test;
 static volatile bool s_in_setup;
+static bool s_splash;           /* welcome picture is up; Wi-Fi and data load behind it */
 static volatile bool s_req_setup, s_req_cancel, s_req_hw_test;
 static volatile int s_req_next;
 static TaskHandle_t s_app_task;
@@ -451,11 +453,20 @@ static void app_task(void *arg)
             last_online = online;
             s_dirty = true;
         }
-        rotate(now);
+        /* The welcome picture stays up for its time or until a tap, then the first
+         * screen (its data usually fetched behind the picture) gets its full time. */
+        if (s_splash && (s_req_next || esp_timer_get_time() >= SPLASH_S * 1000000LL)) {
+            s_splash = false;
+            s_req_next = 0;
+            s_page = 0;
+            s_page_since = now;
+            s_dirty = true;
+        }
+        if (!s_splash) rotate(now);
         /* Until rotation starts, refresh every second so connection status moves. */
         if (!s_ready) s_dirty = true;
 
-        if (s_dirty && !s_in_hw_test && !s_in_setup && lvgl_port_lock(100)) {
+        if (s_dirty && !s_splash && !s_in_hw_test && !s_in_setup && lvgl_port_lock(100)) {
             s_dirty = false;
             render(now);
             lvgl_port_unlock();
@@ -499,6 +510,14 @@ void app_start(void)
         vTaskDelay(pdMS_TO_TICKS(15000));
         ESP_LOGE(TAG, "rollback test: crashing on purpose");
         abort();
+    }
+
+    /* Welcome picture for Grandpa Ken. With no Wi-Fi set up, the usual "set up
+     * Wi-Fi" screen follows it. */
+    if (lvgl_port_lock(1000)) {
+        ui_show_splash();
+        s_splash = true;
+        lvgl_port_unlock();
     }
 
     if (settings_has_wifi(&s_cfg)) net_connect(s_cfg.wifi_ssid, s_cfg.wifi_pass);
