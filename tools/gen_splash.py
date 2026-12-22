@@ -4,13 +4,13 @@
     python3 tools/gen_splash.py [preview.png]
 
 Writes components/ui/splash_img.c (800x480 RGB565, about 750 KB of flash).
-Needs Pillow and numpy. The firmware draws the text and the team logos on top of
+Needs Pillow and numpy. The firmware draws the text on top of
 this picture, so the wording can change without regenerating it.
 
 The scene: dusk on the 18th green. The flag on a lit green with a bunker, the
 fairway running back to it, and the clubhouse windows glowing in front of a tree
 line, with the sun going down behind it. Dark sky at the top left keeps the welcome
-text readable; the dark rough along the bottom holds the logos.
+text readable.
 """
 import math
 import random
@@ -195,7 +195,7 @@ def ground(windows):
     px, py = PIN
     d.polygon(S([(px - 1.2, py + 1), (px + 1.2, py + 1), (px - 22, py + 18), (px - 25, py + 18)]),
               fill=(52, 78, 52, 255))
-    # Dark rough along the bottom for the logos and a frame to the scene.
+    # Dark rough along the bottom left to frame the scene.
     near = [(X, 404 + 3 * math.sin(X / 40) + 80 * max(0, (X - 300) / 170) ** 2) for X in range(0, 472, 4)]
     d.polygon(S(near + [(472, H), (0, H)]), fill=(16, 20, 26, 255))
     # A dark tree on the right edge to frame the hole.
