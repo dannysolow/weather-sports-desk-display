@@ -1252,7 +1252,7 @@ void ui_show_splash(void)
 
         lv_obj_t *l = label(s_splash, &font_inter_600_28, 0xFDE68A);
         lv_obj_set_pos(l, 48, 52);
-        lv_label_set_text(l, "Welcome to your personal dashboard,");
+        lv_label_set_text(l, "Welcome to the clubhouse,");
         l = label(s_splash, &font_inter_700_72, C_VALUE);
         lv_obj_set_pos(l, 44, 88);
         lv_label_set_text(l, "Grandpa Ken.");

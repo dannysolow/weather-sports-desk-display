@@ -7,9 +7,10 @@ Writes components/ui/splash_img.c (800x480 RGB565, about 750 KB of flash).
 Needs Pillow and numpy. The firmware draws the text and the team logos on top of
 this picture, so the wording can change without regenerating it.
 
-The scene: dusk over two places. Left, Maryland hills with a lit ballpark; right,
-the sun setting over Florida water behind palms. Dark sky at the top left keeps
-the welcome text readable; the dark ground along the bottom holds the logos.
+The scene: dusk on the 18th green. The flag on a lit green with a bunker, the
+fairway running back to it, and the clubhouse windows glowing in front of a tree
+line, with the sun going down behind it. Dark sky at the top left keeps the welcome
+text readable; the dark rough along the bottom holds the logos.
 """
 import math
 import random
@@ -17,14 +18,14 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H = 800, 480
 SS = 3                      # supersampling for smooth edges
-HORIZON = 336               # y of the water line
-SUN = (668, 336)
-SHORE = 540                 # x where the Maryland hills give way to Florida water
-BALLPARK = (330, 332)       # centre of the stadium's base
+HORIZON = 300               # y where the tree line meets the ground
+SUN = (640, 292)
+GREEN = (575, 352)          # centre of the putting green
+PIN = (606, 350)            # where the flagstick meets the green
 
 def lerp(a, b, t):
     return tuple(a[i] + (b[i] - a[i]) * t for i in range(3))
@@ -40,44 +41,17 @@ def gradient(stops, n):
     return out
 
 def sky():
-    # Night blue at the top to a dusk glow at the water line. Top colour is the UI's
-    # background so the picture blends with the other screens.
-    stops = [(0.00, (11, 15, 24)), (0.42, (20, 30, 62)), (0.68, (70, 58, 110)),
-             (0.84, (176, 92, 104)), (0.94, (240, 146, 92)), (1.00, (255, 196, 128))]
+    # Night blue at the top (the UI's background colour) to a dusk glow low down.
+    stops = [(0.00, (11, 15, 24)), (0.42, (20, 30, 62)), (0.66, (70, 58, 110)),
+             (0.83, (176, 92, 104)), (0.94, (240, 146, 92)), (1.00, (255, 196, 128))]
     col = gradient(stops, HORIZON + 1)
     img = np.zeros((H, W, 3), np.float32)
     img[:HORIZON + 1] = col[:, None, :]
     img[HORIZON + 1:] = col[-1]
-    # Warm glow around the setting sun, wider than tall.
     yy, xx = np.mgrid[0:H, 0:W]
     d = np.hypot((xx - SUN[0]) / 1.9, yy - SUN[1])
-    glow = (np.exp(-(d / 130.0) ** 2) * 0.6)[..., None]
-    img = img * (1 - glow) + np.array([255, 200, 130], np.float32) * glow
-    return img
-
-def water(img):
-    # Florida side: water from the horizon down, darker with distance from the sun,
-    # with a broken reflection streak under it.
-    y0 = HORIZON + 1
-    rows = H - y0
-    top, bot = np.array([150, 92, 108], np.float32), np.array([26, 26, 52], np.float32)
-    t = (np.arange(rows, dtype=np.float32) / rows) ** 0.6
-    base = top * (1 - t[:, None]) + bot * t[:, None]
-    img[y0:, :] = base[:, None, :]
-    rnd = random.Random(7)
-    streak = Image.new("L", (W, H), 0)
-    sd = ImageDraw.Draw(streak)
-    y = y0 + 2
-    while y < H:
-        k = (y - y0) / rows
-        half = 26 + 70 * k
-        for _ in range(3):
-            x = SUN[0] + rnd.uniform(-half, half)
-            ln = rnd.uniform(8, 30) * (1 + 2 * k)
-            sd.line([(x - ln / 2, y), (x + ln / 2, y)], fill=int(230 * (1 - 0.75 * k)), width=2)
-        y += 3 + int(5 * k)
-    a = np.asarray(streak.filter(ImageFilter.GaussianBlur(0.8)), np.float32)[..., None] / 255
-    img[:] = img * (1 - a) + np.array([255, 214, 150], np.float32) * a
+    glow = (np.exp(-(d / 140.0) ** 2) * 0.6)[..., None]
+    return img * (1 - glow) + np.array([255, 200, 130], np.float32) * glow
 
 def stars(img):
     rnd = random.Random(42)
@@ -97,163 +71,162 @@ def big_layer():
 def S(pts):
     return [(x * SS, y * SS) for x, y in pts]
 
-def ridge(seed, base, amp, freqs, x0=0, x1=W, fall=None, stop_y=HORIZON + 4):
-    """Hill line from x0 to x1; fall: (x, depth) where it slopes down to the water,
-    ending once it is below stop_y."""
-    rnd = random.Random(seed)
-    phases = [rnd.random() * 6.28 for _ in freqs]
-    pts = []
-    for X in np.arange(x0, x1 + 1, 1.0):
-        y = base
-        for (f, a), p in zip(freqs, phases):
-            y -= amp * a * math.sin(X / W * f * 6.283 + p)
-        if fall and X > fall[0]:
-            u = min((X - fall[0]) / (x1 - fall[0]), 1)
-            y += fall[1] * (u * u * (3 - 2 * u))
-        pts.append((X, y))
-        if fall and X > fall[0] and y > stop_y:
-            break
-    return pts
+def ell(d, cx, cy, rx, ry, fill):
+    d.ellipse(S([(cx - rx, cy - ry), (cx + rx, cy + ry)]), fill=fill)
 
 def clouds():
     # A few long dusk clouds lit from below, right of the text.
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
     rnd = random.Random(11)
-    for cx, cy, w, col in [(690, 120, 170, (122, 82, 120)), (530, 258, 170, (196, 108, 106)),
-                           (720, 276, 130, (226, 132, 104))]:
+    for cx, cy, w, col in [(690, 120, 170, (122, 82, 120)), (520, 236, 170, (196, 108, 106)),
+                           (735, 252, 120, (226, 132, 104))]:
         for _ in range(9):
             x = cx + rnd.uniform(-w / 2, w / 2)
             y = cy + rnd.uniform(-4, 4)
             rw, rh = rnd.uniform(w * 0.18, w * 0.34), rnd.uniform(5, 10)
             d.ellipse([x - rw, y - rh, x + rw, y + rh], fill=col + (200,))
-        # Bright underside.
-        d.ellipse([cx - w * 0.42, cy + 3, cx + w * 0.42, cy + 9], fill=tuple(int(v) for v in lerp(col, (255, 196, 140), 0.5)) + (150,))
+        under = tuple(int(v) for v in lerp(col, (255, 196, 140), 0.5))
+        d.ellipse([cx - w * 0.42, cy + 3, cx + w * 0.42, cy + 9], fill=under + (150,))
     return lay.filter(ImageFilter.GaussianBlur(2.2))
-
-def palm(d, x, base_y, h, lean, col):
-    """Palm silhouette: curved trunk, drooping fronds. Coordinates in screen px."""
-    top = (x + lean, base_y - h)
-    trunk = []
-    for i in range(21):
-        t = i / 20
-        trunk.append((x + lean * t * t, base_y - h * t))
-    for i in range(20):
-        (ax, ay), (bx, by) = trunk[i], trunk[i + 1]
-        w = (5.5 - 2.5 * i / 20) * h / 120
-        d.line(S([(ax, ay), (bx, by)]), fill=col, width=int(w * SS))
-    for ang, ln, droop in [(-170, 1.0, 0.55), (-140, 0.9, 0.45), (-105, 0.6, 0.2), (-70, 0.65, 0.25),
-                           (-35, 0.95, 0.5), (-5, 1.0, 0.6), (-200, 0.8, 0.6), (25, 0.75, 0.65)]:
-        L = h * 0.48 * ln
-        a = math.radians(ang)
-        pts = []
-        for i in range(13):
-            t = i / 12
-            px = top[0] + math.cos(a) * L * t
-            py = top[1] + math.sin(a) * L * t + droop * L * t * t
-            pts.append((px, py))
-        # Frond as a tapered polygon.
-        left, right = [], []
-        for i, (px, py) in enumerate(pts):
-            t = i / 12
-            wdt = (1 - t) * h * 0.05 + 0.6
-            nx, ny = -math.sin(a), math.cos(a)
-            left.append((px + nx * wdt, py + ny * wdt))
-            right.append((px - nx * wdt, py - ny * wdt))
-        d.polygon(S(left + right[::-1]), fill=col)
-    r = h * 0.035
-    d.ellipse(S([(top[0] - r, top[1] - r), (top[0] + r, top[1] + r)]), fill=col)
-
-def ballpark(d, glow_pts):
-    """Stadium bowl on the Maryland hills, lit for a night game."""
-    cx, by = BALLPARK
-    col = (24, 22, 42, 255)
-    # Bowl: low wide trapezoid with a curved top edge.
-    top = [(cx - 96 + 192 * t, by - 26 - 7 * math.sin(math.pi * t)) for t in np.linspace(0, 1, 40)]
-    d.polygon(S([(cx - 108, by + 20)] + top + [(cx + 108, by + 20)]), fill=col)
-    # Lit rim of the upper deck.
-    d.line(S(top), fill=(255, 230, 180, 255), width=int(1.6 * SS))
-    # Light towers with banks of lamps.
-    for tx, th in [(cx - 84, 62), (cx + 84, 62), (cx - 30, 46), (cx + 30, 46)]:
-        top_y = by - 26 - th
-        d.line(S([(tx, by - 30), (tx, top_y + 6)]), fill=col, width=int(3 * SS))
-        bw = 16 if th > 50 else 13
-        d.rectangle(S([(tx - bw / 2, top_y - 6), (tx + bw / 2, top_y + 6)]), fill=col)
-        for i in range(4):
-            for j in range(2):
-                lx = tx - bw / 2 + 3 + i * (bw - 6) / 3
-                ly = top_y - 3 + j * 6
-                d.ellipse(S([(lx - 1.6, ly - 1.6), (lx + 1.6, ly + 1.6)]), fill=(255, 250, 230, 255))
-        glow_pts.append((tx, top_y, 1.0 if th > 50 else 0.75))
-
-def foreground(glow_pts):
-    lay = big_layer()
-    d = ImageDraw.Draw(lay)
-    # Far Maryland ridge, then the ballpark hill, then near hills; each one darker.
-    far = ridge(3, HORIZON - 22, 10, [(2.0, 0.6), (5.0, 0.3), (11, 0.15)], 0, SHORE + 80, (SHORE - 90, 60))
-    d.polygon(S(far + [(far[-1][0], HORIZON + 6), (0, HORIZON + 6)]), fill=(76, 56, 98, 255))
-    # Tree line along the far ridge.
-    rnd = random.Random(5)
-    for X, Y in far[::7]:
-        if X > SHORE - 70:
-            break
-        r = rnd.uniform(4, 8)
-        d.ellipse(S([(X - r, Y - r * 1.3), (X + r, Y + r)]), fill=(76, 56, 98, 255))
-    ballpark(d, glow_pts)
-    mid = ridge(8, HORIZON + 8, 8, [(1.4, 0.7), (4.0, 0.3)], 0, SHORE + 160, (SHORE - 90, 90), stop_y=416)
-    d.polygon(S(mid + [(mid[-1][0], H), (0, H)]), fill=(36, 30, 58, 255))
-    # Near ground across the whole width, close to the UI background colour, for the logos.
-    near = ridge(13, 408, 9, [(1.0, 0.8), (3.0, 0.25)])
-    d.polygon(S(near + [(W, H), (0, H)]), fill=(14, 16, 26, 255))
-    # Palms on the Florida shore: a spit of land on the right.
-    # Low Florida shore rising gently from the water on the right.
-    shore = [(X, HORIZON + 50 - 26 * (1 - math.exp(-(X - 560) / 60)) - 3 * math.sin(X / 23))
-             for X in np.arange(560, W + 1, 2.0)]
-    d.polygon(S(shore + [(W, H), (560, H)]), fill=(22, 20, 40, 255))
-    pc = (16, 14, 30, 255)
-    palm(d, 742, HORIZON + 34, 150, 18, pc)
-    palm(d, 775, HORIZON + 36, 118, -14, pc)
-    palm(d, 618, HORIZON + 44, 92, 12, pc)
-    return lay
-
-def glow_layer(glow_pts):
-    # Soft halos around the stadium lights and the sun, blurred at quarter size.
-    q = 4
-    halo = Image.new("RGB", (W // q, H // q), (0, 0, 0))
-    hd = ImageDraw.Draw(halo)
-    for x, y, k in glow_pts:
-        r = 16 * k / q
-        c = int(255 * k)
-        hd.ellipse([x / q - r, y / q - r, x / q + r, y / q + r], fill=(c, int(c * 0.92), int(c * 0.75)))
-    # Broad light over the field.
-    bx, by = BALLPARK
-    hd.ellipse([(bx - 100) / q, (by - 60) / q, (bx + 100) / q, (by - 20) / q], fill=(150, 140, 110))
-    halo = halo.filter(ImageFilter.GaussianBlur(5)).resize((W, H), Image.BILINEAR)
-    return np.asarray(halo, np.float32)
 
 def sun_disc():
     lay = big_layer()
     d = ImageDraw.Draw(lay)
-    r = 30
-    x, y = SUN
-    d.ellipse(S([(x - r, y - r), (x + r, y + r)]), fill=(255, 236, 196, 255))
-    # Cut at the water line: only the top half shows.
-    d.rectangle(S([(x - r - 2, HORIZON + 1), (x + r + 2, y + r + 2)]), fill=(0, 0, 0, 0))
+    ell(d, SUN[0], SUN[1], 30, 30, (255, 236, 196, 255))
     return lay
 
+def tree_line(d):
+    """Far trees across the width: round crowns with a few pines, dusk purple."""
+    rnd = random.Random(5)
+    col = (52, 40, 74, 255)
+    d.rectangle(S([(0, HORIZON - 6), (W, HORIZON + 30)]), fill=col)
+    x = -10
+    while x < W + 10:
+        if rnd.random() < 0.22:  # pine
+            h = rnd.uniform(34, 56)
+            w = h * 0.32
+            d.polygon(S([(x - w, HORIZON), (x, HORIZON - h), (x + w, HORIZON)]), fill=col)
+            x += w * 1.4
+        else:
+            r = rnd.uniform(12, 22)
+            top = HORIZON - rnd.uniform(14, 30)
+            ell(d, x, top, r, r * 0.9, col)
+            ell(d, x - r * 0.6, top + r * 0.5, r * 0.8, r * 0.7, col)
+            d.rectangle(S([(x - r, top), (x + r, HORIZON + 4)]), fill=col)
+            x += r * 1.3
+
+def clubhouse(d, windows):
+    """Low clubhouse with a pitched roof and a cupola, left of centre, windows lit."""
+    col = (30, 24, 46, 255)
+    x0, x1, base = 232, 388, HORIZON + 14
+    eave = base - 34
+    d.rectangle(S([(x0, eave), (x1, base)]), fill=col)
+    d.polygon(S([(x0 - 10, eave + 2), (x0 + 26, eave - 22), (x1 - 26, eave - 22), (x1 + 10, eave + 2)]), fill=col)
+    cx = (x0 + x1) / 2
+    d.rectangle(S([(cx - 9, eave - 40), (cx + 9, eave - 20)]), fill=col)
+    d.polygon(S([(cx - 13, eave - 40), (cx, eave - 52), (cx + 13, eave - 40)]), fill=col)
+    d.line(S([(cx, eave - 52), (cx, eave - 60)]), fill=col, width=int(1.5 * SS))
+    lit = (255, 206, 128, 255)
+    for i in range(7):
+        wx = x0 + 14 + i * 20
+        d.rectangle(S([(wx, eave + 10), (wx + 9, eave + 22)]), fill=lit)
+        windows.append((wx + 4.5, eave + 16))
+    d.rectangle(S([(cx - 4, eave - 36), (cx + 4, eave - 26)]), fill=lit)
+
+def flag(lay):
+    d = ImageDraw.Draw(lay)
+    px, py = PIN
+    top = py - 104
+    d.line(S([(px, py), (px, top)]), fill=(236, 230, 220, 255), width=int(2.2 * SS))
+    # Pennant waving a little, with the hole number.
+    pts = []
+    for i in range(13):
+        t = i / 12
+        pts.append((px + 1 + 46 * t, top + 2 + 4 * math.sin(t * 3.1) + 13 * t))
+    bot = [(x - 2 * t, y + 30 - 13 * t) for (x, y), t in zip(pts, np.linspace(0, 1, 13))]
+    poly = pts + [(pts[-1][0], pts[-1][1] + 4)] + bot[::-1]
+    d.polygon(S(poly), fill=(214, 52, 52, 255))
+    try:
+        font = ImageFont.load_default(size=17 * SS)
+    except TypeError:
+        font = ImageFont.load_default()
+    d.text(((px + 17) * SS, (top + 22) * SS), "18", font=font, fill=(255, 244, 228, 255), anchor="mm")
+    # Cup and ball.
+    ell(d, px, py + 1, 4.5, 1.6, (12, 14, 16, 255))
+    ell(d, px - 42, py + 12, 3.6, 3.6, (250, 250, 246, 255))
+    ell(d, px - 41, py + 15.5, 3.4, 1.0, (30, 44, 30, 160))
+
+def ground(windows):
+    lay = big_layer()
+    d = ImageDraw.Draw(lay)
+    tree_line(d)
+    clubhouse(d, windows)
+    # Rough rolling up to the trees.
+    rough = [(X, HORIZON + 10 + 4 * math.sin(X / 90) + 2 * math.sin(X / 31)) for X in range(0, W + 1, 4)]
+    d.polygon(S(rough + [(W, H), (0, H)]), fill=(34, 46, 44, 255))
+    # Fairway: wide at the bottom centre, curving back to the green.
+    gx, gy = GREEN
+    left, right = [], []
+    for i in range(41):
+        t = i / 40                     # 0 at the green, 1 at the bottom edge
+        y = gy + 8 + (H + 6 - gy - 8) * t
+        cx = gx - 40 + (470 - (gx - 40)) * (t ** 1.4) - 60 * math.sin(t * math.pi)
+        half = 90 + 230 * t ** 1.3
+        left.append((cx - half, y))
+        right.append((cx + half, y))
+    d.polygon(S(left + right[::-1]), fill=(52, 76, 56, 255))
+    # Mowing stripes across the fairway.
+    for k in range(6):
+        t0, t1 = 0.1 + k * 0.15, 0.1 + k * 0.15 + 0.07
+        i0, i1 = int(t0 * 40), min(int(t1 * 40), 40)
+        stripe = left[i0:i1 + 1] + right[i0:i1 + 1][::-1]
+        d.polygon(S(stripe), fill=(58, 84, 60, 255))
+    # The green: lighter, catching the sunset.
+    ell(d, gx, gy, 138, 26, (44, 66, 50, 255))   # fringe
+    ell(d, gx, gy, 124, 21, (78, 112, 70, 255))
+    ell(d, gx + 24, gy - 5, 70, 10, (98, 126, 74, 255))  # sheen towards the sun
+    # Bunker short and left of the green, lit warm sand with a shadowed lip.
+    bx, by = gx - 158, gy + 26
+    ell(d, bx, by - 2, 62, 15, (40, 54, 48, 255))
+    ell(d, bx, by, 56, 12, (226, 180, 128, 255))
+    ell(d, bx - 6, by + 4, 44, 6, (200, 152, 108, 255))
+    # Flagstick shadow stretching towards the viewer.
+    px, py = PIN
+    d.polygon(S([(px - 1.2, py + 1), (px + 1.2, py + 1), (px - 22, py + 18), (px - 25, py + 18)]),
+              fill=(52, 78, 52, 255))
+    # Dark rough along the bottom for the logos and a frame to the scene.
+    near = [(X, 404 + 3 * math.sin(X / 40) + 80 * max(0, (X - 300) / 170) ** 2) for X in range(0, 472, 4)]
+    d.polygon(S(near + [(472, H), (0, H)]), fill=(16, 20, 26, 255))
+    # A dark tree on the right edge to frame the hole.
+    col = (16, 18, 28, 255)
+    d.polygon(S([(772, HORIZON + 10), (784, HORIZON + 10), (788, H), (760, H)]), fill=col)
+    for cx, cy, r in [(780, 230, 52), (746, 268, 40), (800, 290, 48), (760, 320, 34), (800, 190, 40)]:
+        ell(d, cx, cy, r, r * 0.92, col)
+    flag(lay)
+    return lay
+
+def glow_layer(windows):
+    # Soft halos around the clubhouse windows, blurred at quarter size.
+    q = 4
+    halo = Image.new("RGB", (W // q, H // q), (0, 0, 0))
+    hd = ImageDraw.Draw(halo)
+    for x, y in windows:
+        r = 9 / q
+        hd.ellipse([x / q - r, y / q - r, x / q + r, y / q + r], fill=(200, 150, 80))
+    halo = halo.filter(ImageFilter.GaussianBlur(3)).resize((W, H), Image.BILINEAR)
+    return np.asarray(halo, np.float32)
+
 def compose():
-    img = sky()
-    water(img)
-    img = stars(img)
+    img = stars(sky())
     pil = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).convert("RGBA")
     pil.alpha_composite(clouds())
     pil.alpha_composite(sun_disc().resize((W, H), Image.LANCZOS))
-    glow_pts = []
-    fg = foreground(glow_pts).resize((W, H), Image.LANCZOS)
-    a = np.asarray(pil.convert("RGB"), np.float32) + glow_layer(glow_pts) * 0.6
-    pil = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)).convert("RGBA")
+    windows = []
+    fg = ground(windows).resize((W, H), Image.LANCZOS)
     pil.alpha_composite(fg)
-    return pil.convert("RGB")
+    a = np.asarray(pil.convert("RGB"), np.float32) + glow_layer(windows) * 0.5
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
 
 def to_rgb565(img):
     # Ordered dithering hides banding in the sky gradient.
